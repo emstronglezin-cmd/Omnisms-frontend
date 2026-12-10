@@ -16,16 +16,19 @@ abstract final class AppVersion {
   /// Version affichable, par exemple `3.0.0`.
   static const String version = '3.0.0';
 
-  /// Numéro de build (monotone), par exemple `3`.
-  static const int build = 3;
+  /// Numéro de build (monotone), par exemple `4`.
+  ///
+  /// Incrémenté à chaque binaire soumis : Google Play et l'App Store refusent
+  /// un numéro déjà utilisé pour la même version.
+  static const int build = 4;
 
   /// Nom commercial de la version.
   static const String nom = 'OmniSMS V3';
 
-  /// Version complète, par exemple `3.0.0 (3)`.
+  /// Version complète, par exemple `3.0.0 (4)`.
   static String get complete => '$version ($build)';
 
-  /// Chaîne attendue dans `pubspec.yaml`, par exemple `3.0.0+3`.
+  /// Chaîne attendue dans `pubspec.yaml`, par exemple `3.0.0+4`.
   static String get pubspec => '$version+$build';
 
   /// Étiquette courte pour les écrans : `V3.0.0`.

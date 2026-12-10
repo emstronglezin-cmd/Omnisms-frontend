@@ -40,11 +40,18 @@ void main() {
       // V2.5 était en build 1. Un build strictement supérieur est exigé par
       // Google Play et par l'App Store pour accepter une mise à jour.
       expect(AppVersion.build, greaterThan(1));
+      // Le build 3 a déjà été soumis (artefacts signés produits pour la
+      // publication V3) : le suivant doit être strictement supérieur, sinon le
+      // magasin refuse le téléversement.
+      expect(AppVersion.build, greaterThanOrEqualTo(4));
     });
 
     test('les formats affichables sont complets', () {
-      expect(AppVersion.complete, '3.0.0 (3)');
-      expect(AppVersion.courte, 'V3.0.0');
+      // Les valeurs attendues sont composées à partir des constantes, pas
+      // recopiées à la main : ce test vérifie le FORMAT, la valeur vient de
+      // pubspec.yaml via le test précédent.
+      expect(AppVersion.complete, '${AppVersion.version} (${AppVersion.build})');
+      expect(AppVersion.courte, 'V${AppVersion.version}');
     });
   });
 }

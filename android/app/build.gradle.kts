@@ -106,7 +106,7 @@ android {
         // la valeur figée garantit que la soumission ne dépend pas du SDK
         // présent sur la machine de build. Ne jamais la baisser.
         targetSdk = 36
-        // Version lue depuis pubspec.yaml (3.0.0+3) : une seule source de
+        // Version lue depuis pubspec.yaml : une seule source de
         // vérité, plus de désynchronisation Gradle/pubspec.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
