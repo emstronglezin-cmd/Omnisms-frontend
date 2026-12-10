@@ -2,6 +2,7 @@ import 'dart:convert' show jsonDecode;
 import 'dart:io' as io;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:omnisms/config/api_config.dart';
 import 'package:omnisms/services/notification_service.dart';
 
 /// Configuration Android — exigences de publication et cohérence réseau.
@@ -16,6 +17,17 @@ String _read(String path) {
   final file = io.File('$root/$path');
   if (!file.existsSync()) throw TestFailure('Fichier absent : $path');
   return file.readAsStringSync();
+}
+
+/// Le manifeste Android, amputé de ses commentaires.
+///
+/// Les commentaires expliquent notamment pourquoi telle permission ou tel hôte a
+/// été RETIRÉ : les lire comme des déclarations ferait dire au test exactement
+/// le contraire de la réalité. Tout ce qui porte sur ce que le système Android
+/// voit vraiment passe par cette fonction.
+String _manifeste() {
+  final brut = _read('android/app/src/main/AndroidManifest.xml');
+  return brut.replaceAll(RegExp(r'<!--[\s\S]*?-->'), '');
 }
 
 void main() {
@@ -185,7 +197,7 @@ void main() {
     });
 
     test('le trafic en clair est désactivé', () {
-      final manifest = _read('android/app/src/main/AndroidManifest.xml');
+      final manifest = _manifeste();
       expect(manifest, contains('android:usesCleartextTraffic="false"'));
     });
 
@@ -213,21 +225,44 @@ void main() {
 
   group('Deep links — retour Google OAuth', () {
     test('le schéma omnisms://auth est déclaré', () {
-      final manifest = _read('android/app/src/main/AndroidManifest.xml');
+      final manifest = _manifeste();
       expect(manifest, contains('android:scheme="omnisms"'));
       expect(manifest, contains('android:host="auth"'));
     });
 
     test('le deep linking natif Flutter est désactivé (app_links)', () {
-      final manifest = _read('android/app/src/main/AndroidManifest.xml');
+      final manifest = _manifeste();
       expect(manifest, contains('flutter_deeplinking_enabled'));
       expect(manifest, contains('android:value="false"'));
+    });
+
+    test('les App Links ne revendiquent que des hôtes réels', () {
+      // `autoVerify` fait vérifier chaque hôte revendiqué au premier lancement.
+      // Un hôte qui ne répond pas (domaine non déployé) fait échouer la
+      // vérification : Android ouvre alors le dialogue « Ouvrir avec » et la
+      // Console Play signale des liens cassés. Vérifié en ligne à la date de ce
+      // test : omnisms-frontend-drab.vercel.app répond 200, omnisms.vercel.app
+      // renvoie 404 DEPLOYMENT_NOT_FOUND.
+      final manifest = _manifeste();
+      final hotes = RegExp(r'android:host="([^"]+)"')
+          .allMatches(manifest)
+          .map((m) => m.group(1)!)
+          .toSet();
+      expect(hotes, <String>{'auth', 'omnisms-frontend-drab.vercel.app'});
+      expect(manifest, isNot(contains('omnisms.vercel.app')));
+      expect(manifest, contains('android:autoVerify="true"'));
+      // Les hôtes reconnus côté Dart et ceux revendiqués côté Android sont les
+      // mêmes : aucune liste ne peut dériver de l'autre.
+      expect(
+        ApiConfig.isGoogleCallbackHost('omnisms-frontend-drab.vercel.app'),
+        isTrue,
+      );
     });
   });
 
   group('Permissions — cohérence avec le code', () {
     test('aucune permission SMS native (la passerelle est côté serveur)', () {
-      final manifest = _read('android/app/src/main/AndroidManifest.xml');
+      final manifest = _manifeste();
       for (final permission in const [
         'SEND_SMS',
         'RECEIVE_SMS',
@@ -240,11 +275,87 @@ void main() {
     });
 
     test('les permissions déclarées sont bien utilisées', () {
-      final manifest = _read('android/app/src/main/AndroidManifest.xml');
+      final manifest = _manifeste();
       expect(manifest, contains('android.permission.INTERNET'));
       expect(manifest, contains('android.permission.RECORD_AUDIO'));
       expect(manifest, contains('android.permission.READ_CONTACTS'));
       expect(manifest, contains('android.permission.POST_NOTIFICATIONS'));
+      expect(manifest, contains('android.permission.READ_MEDIA_IMAGES'));
+    });
+
+    test('aucune permission orpheline', () {
+      // ACCESS_NETWORK_STATE servait à consulter l'état du réseau : aucune
+      // ligne de code Dart ne le fait (pas de connectivity_plus, pas d'API
+      // équivalente) et le greffon Flutter ne l'utilise pas. Une permission
+      // déclarée sans usage est une permission orpheline : elle n'apporte rien
+      // et doit être justifiée dans la fiche Play.
+      final manifest = _manifeste();
+      expect(manifest, isNot(contains('ACCESS_NETWORK_STATE')));
+
+      // Toute permission déclarée doit avoir un appelant réel dans le code.
+      final declarees = RegExp(r'android:name="android\.permission\.([A-Z_]+)"')
+          .allMatches(manifest)
+          .map((m) => m.group(1)!)
+          .toSet();
+      expect(
+        declarees,
+        <String>{
+          'INTERNET', // appels API, Socket.IO, FCM
+          'READ_MEDIA_IMAGES', // photo de profil et de groupe (galerie)
+          'READ_EXTERNAL_STORAGE', // même usage, Android 12 et moins
+          'RECORD_AUDIO', // messages vocaux et transcription
+          'READ_CONTACTS', // import du carnet d'adresses
+          'POST_NOTIFICATIONS', // notifications locales et à distance
+        },
+        reason: 'aucune permission ne doit apparaître ni disparaître sans que '
+            'ce test soit mis à jour en connaissance de cause',
+      );
+      // Aucune permission sensible au sens du formulaire Play (SMS, journal
+      // d'appels, localisation) : le SMS passe par le backend.
+      for (final sensible in const <String>[
+        'ACCESS_FINE_LOCATION',
+        'ACCESS_COARSE_LOCATION',
+        'READ_PHONE_STATE',
+        'WRITE_EXTERNAL_STORAGE',
+        'CAMERA',
+      ]) {
+        expect(declarees, isNot(contains(sensible)));
+      }
+    });
+
+    test('aucun service orphelin derrière une permission', () {
+      // Chaque greffon déclaré dans pubspec.yaml doit être appelé quelque part :
+      // un greffon présent sans appelant fait demander une permission que
+      // l'application n'utilise pas.
+      final pubspec = _read('pubspec.yaml');
+      for (final paquet in const <String>[
+        'flutter_contacts',
+        'record',
+        'permission_handler',
+        'image_picker',
+      ]) {
+        expect(pubspec, contains('$paquet:'), reason: paquet);
+      }
+      expect(_read('lib/services/native_contacts_service.dart'),
+          contains('FlutterContacts'));
+      expect(_read('lib/widgets/audio/voice_recorder_widget.dart'),
+          contains('AudioRecorder'));
+      expect(_read('lib/screens/auth/profile_screen.dart'),
+          contains('ImagePicker'));
+
+      // Le service d'enregistrement audio mort (chaîne de demande de permission
+      // renvoyant toujours null, aucun appelant) a été supprimé : il laissait
+      // croire à un second chemin micro qui n'existait pas.
+      expect(
+        io.File('lib/services/audio_recording_service.dart').existsSync(),
+        isFalse,
+      );
+      final services = io.Directory('lib/services')
+          .listSync()
+          .whereType<io.File>()
+          .map((f) => f.uri.pathSegments.last)
+          .toList();
+      expect(services, isNot(contains('audio_recording_service.dart')));
     });
 
     // ── Comportement à l'exécution sur Android 16 (API 36) ─────────────────

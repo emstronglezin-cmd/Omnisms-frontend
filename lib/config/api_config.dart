@@ -280,10 +280,15 @@ class ApiConfig {
   // L'hôte du backend est ajouté par mesure défensive : si le serveur y
   // renvoyait un code, le lien serait reconnu. La correction réelle est côté
   // serveur (GOOGLE_FLUTTER_REDIRECT_URI=omnisms://auth/google/callback).
+  //
+  // Deux hôtes ont été RETIRÉS de cette liste : `omnisms.vercel.app` (aucun
+  // déploiement Vercel, HTTP 404 DEPLOYMENT_NOT_FOUND) et `omnisms.onrender.com`
+  // (HTTP 404). Un hôte qui n'existe pas ne peut porter aucun retour OAuth : le
+  // garder dans une liste d'autorisation, c'est entretenir une configuration qui
+  // ne correspond à rien de réel, et revendiquer un domaine mort dans le
+  // manifeste Android fait échouer la vérification des App Links.
   static const List<String> googleCallbackHosts = <String>[
     'omnisms-frontend-drab.vercel.app',
-    'omnisms.vercel.app',
-    'omnisms.onrender.com',
     // Hôte réel de l'API : voir le commentaire ci-dessus.
     'omnisms-backend.onrender.com',
   ];

@@ -144,12 +144,34 @@ void main() {
     });
 
     test('ApiConfig.isGoogleCallbackHost ignore la casse et le port', () {
-      expect(ApiConfig.isGoogleCallbackHost('omnisms.vercel.app'), isTrue);
-      expect(ApiConfig.isGoogleCallbackHost('OMNISMS.Vercel.app'), isTrue);
-      expect(ApiConfig.isGoogleCallbackHost('omnisms.vercel.app:443'), isTrue);
+      expect(
+        ApiConfig.isGoogleCallbackHost('omnisms-frontend-drab.vercel.app'),
+        isTrue,
+      );
+      expect(
+        ApiConfig.isGoogleCallbackHost('OMNISMS-FRONTEND-DRAB.vercel.app'),
+        isTrue,
+      );
+      expect(
+        ApiConfig.isGoogleCallbackHost('omnisms-frontend-drab.vercel.app:443'),
+        isTrue,
+      );
+      expect(ApiConfig.isGoogleCallbackHost('omnisms-backend.onrender.com'),
+          isTrue);
       expect(ApiConfig.isGoogleCallbackHost('not-omnisms.vercel.app'), isFalse);
       expect(ApiConfig.isGoogleCallbackHost(null), isFalse);
       expect(ApiConfig.isGoogleCallbackHost(''), isFalse);
+    });
+
+    test('les hôtes qui n\'existent pas ne sont pas autorisés', () {
+      // Vérifié en ligne : `omnisms.vercel.app` ne correspond à aucun
+      // déploiement Vercel (HTTP 404 DEPLOYMENT_NOT_FOUND) et
+      // `omnisms.onrender.com` renvoie 404. Un hôte mort ne peut porter aucun
+      // retour OAuth : le garder dans la liste d'autorisation entretiendrait
+      // une configuration sans rapport avec le réel.
+      expect(ApiConfig.isGoogleCallbackHost('omnisms.vercel.app'), isFalse);
+      expect(ApiConfig.isGoogleCallbackHost('omnisms.onrender.com'), isFalse);
+      expect(ApiConfig.googleCallbackHosts, hasLength(2));
     });
   });
 

@@ -29,6 +29,7 @@ import 'services/presence_service.dart';
 import 'widgets/common/presence_cycle_de_vie.dart';
 
 // Screens — use canonical paths only
+import 'services/backend_health_service.dart';
 import 'screens/splash_screen.dart';
 import 'widgets/common/liquid_glass.dart';
 import 'screens/auth/login_screen.dart';
@@ -135,7 +136,15 @@ void _installErrorHandlers() {
 }
 
 class OmniSMSApp extends StatelessWidget {
-  const OmniSMSApp({super.key});
+  const OmniSMSApp({super.key, this.santeBackend});
+
+  /// Sonde de disponibilité du backend, injectable.
+  ///
+  /// En production elle vaut `null` et l'écran de démarrage crée la sienne.
+  /// Les tests l'injectent pour rester hermétiques : sans cela, le test
+  /// d'application complète dépendrait de l'état du réseau du poste qui
+  /// l'exécute, donc il pourrait échouer sans aucun défaut du code.
+  final BackendHealthService? santeBackend;
 
   @override
   Widget build(BuildContext context) {
@@ -185,7 +194,7 @@ class OmniSMSApp extends StatelessWidget {
               : '') {
             '/privacy' => const PrivacyPolicyScreen(),
             '/terms' => const TermsOfServiceScreen(),
-            _ => const SplashScreen(),
+            _ => SplashScreen(sante: santeBackend),
           },
           routes: {
             '/login': (_) => const LoginScreen(),
