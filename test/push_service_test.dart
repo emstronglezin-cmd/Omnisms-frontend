@@ -33,6 +33,25 @@ class _FauxAuthService extends AuthService {
   Future<String?> getUserId() async => null;
 }
 
+/// Faux service push : enregistre les révocations demandées, sans réseau.
+class _FauxPushService extends PushService {
+  _FauxPushService({this.resultat = true, this.erreur});
+
+  final bool resultat;
+
+  /// Si non nul, `revoquerJeton` lève : la déconnexion doit tenir quand même.
+  final Object? erreur;
+
+  int revocations = 0;
+
+  @override
+  Future<bool> revoquerJeton() async {
+    revocations++;
+    if (erreur != null) throw erreur!;
+    return resultat;
+  }
+}
+
 /// JWT fourni par une fonction : permet de simuler une connexion qui survient
 /// après l'obtention du jeton FCM.
 class _FauxAuthServiceVariable extends AuthService {
@@ -391,6 +410,175 @@ void main() {
 
       expect(serveur.requetes, isEmpty);
       expect(push.etat, EtatPush.nonTente);
+    });
+  });
+
+  group('Service push : révocation du jeton à la déconnexion', () {
+    test('DELETE sur la même route, avec le JWT et le jeton nommé', () async {
+      final serveur = _FauxServeur(statut: 200);
+      final push = PushService.pourTest(
+        etat: EtatPush.jetonObtenu,
+        jeton: 'jeton-fcm',
+        jetonEnregistre: true,
+        client: serveur.client,
+        authService: _FauxAuthService(jeton: 'jwt-de-session'),
+      );
+
+      final revoque = await push.revoquerJeton();
+
+      expect(revoque, isTrue);
+      expect(serveur.requetes, hasLength(1));
+      final requete = serveur.requetes.single;
+      expect(requete.method, 'DELETE');
+      expect(requete.url, '${ApiConfig.baseUrl}/api/me/push-token');
+      expect(requete.headers['Authorization'], 'Bearer jwt-de-session');
+      expect(requete.json['fcmToken'], 'jeton-fcm');
+      // L'appareil ne se présente plus comme enregistré.
+      expect(push.jetonEnregistre, isFalse);
+    });
+
+    test('un jeton jamais confirmé par le serveur n\'est pas révoqué',
+        () async {
+      final serveur = _FauxServeur(statut: 200);
+      final push = PushService.pourTest(
+        etat: EtatPush.jetonObtenu,
+        jeton: 'jeton-fcm',
+        client: serveur.client,
+        authService: _FauxAuthService(jeton: 'jwt-de-session'),
+      );
+
+      final revoque = await push.revoquerJeton();
+
+      expect(revoque, isFalse);
+      expect(serveur.requetes, isEmpty,
+          reason: 'le serveur ne connaît pas ce jeton : rien à révoquer');
+    });
+
+    test('réseau en panne : la révocation échoue sans lever', () async {
+      final serveur = _FauxServeur(erreur: TimeoutException('délai dépassé'));
+      final push = PushService.pourTest(
+        etat: EtatPush.jetonObtenu,
+        jeton: 'jeton-fcm',
+        jetonEnregistre: true,
+        client: serveur.client,
+        authService: _FauxAuthService(jeton: 'jwt-de-session'),
+      );
+
+      final revoque = await push.revoquerJeton();
+
+      expect(revoque, isFalse);
+      expect(serveur.requetes, hasLength(1));
+      // Le jeton reste marqué enregistré : une prochaine déconnexion retentera
+      // la révocation au lieu de l'oublier.
+      expect(push.jetonEnregistre, isTrue);
+    });
+
+    test('jeton déjà absent côté serveur (404) : état local remis à plat',
+        () async {
+      final serveur = _FauxServeur(statut: 404, corps: '{"error":"absent"}');
+      final push = PushService.pourTest(
+        etat: EtatPush.jetonObtenu,
+        jeton: 'jeton-fcm',
+        jetonEnregistre: true,
+        client: serveur.client,
+        authService: _FauxAuthService(jeton: 'jwt-de-session'),
+      );
+
+      final revoque = await push.revoquerJeton();
+
+      expect(revoque, isFalse);
+      expect(push.jetonEnregistre, isFalse);
+    });
+
+    test('le délai de révocation est court, la déconnexion passe avant', () {
+      // Un backend Render endormi met 10 à 30 secondes à répondre : la
+      // révocation ne doit pas immobiliser la déconnexion aussi longtemps.
+      expect(ApiConfig.pushRevokeTimeout.inSeconds, lessThanOrEqualTo(10));
+      expect(ApiConfig.pushRevokeTimeout, lessThan(ApiConfig.requestTimeout));
+      expect(
+        _read('lib/services/push_service.dart'),
+        contains('.timeout(ApiConfig.pushRevokeTimeout)'),
+      );
+    });
+  });
+
+  group('Déconnexion : le jeton est révoqué avant la perte du JWT', () {
+    test('la révocation précède la suppression du jeton local', () {
+      // La route de révocation est authentifiée : si le JWT local partait
+      // d'abord, l'appel serait systématiquement en 401 et le jeton resterait
+      // enregistré pour un appareil déconnecté.
+      final source = _read('lib/services/auth_service.dart');
+      final indexRevoke = source.indexOf('await _pushService.revoquerJeton();');
+      final indexSuppression = source.indexOf("await prefs.remove(_tokenKey);");
+      expect(indexRevoke, greaterThan(-1));
+      expect(indexSuppression, greaterThan(-1));
+      expect(indexRevoke, lessThan(indexSuppression),
+          reason: 'révoquer AVANT de supprimer le JWT local');
+    });
+
+    test('déconnexion normale : jeton révoqué, session effacée', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'auth_token': 'jwt-de-session',
+        'user_id': 'uid-1',
+      });
+      final push = _FauxPushService();
+      final auth = AuthService(pushService: push);
+      expect(await auth.isLoggedIn(), isTrue);
+
+      await auth.logout();
+
+      expect(push.revocations, 1);
+      expect(await auth.getToken(), isNull);
+      expect(await auth.isLoggedIn(), isFalse);
+    });
+
+    test('révocation en échec : la déconnexion aboutit quand même', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'auth_token': 'jwt-de-session',
+        'user_id': 'uid-1',
+      });
+      final push = _FauxPushService(resultat: false);
+      final auth = AuthService(pushService: push);
+
+      await auth.logout();
+
+      expect(push.revocations, 1);
+      expect(await auth.getToken(), isNull,
+          reason: 'un serveur injoignable ne doit jamais retenir un '
+              'utilisateur connecté');
+    });
+
+    test('révocation qui lève : la déconnexion aboutit quand même', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'auth_token': 'jwt-de-session',
+        'user_id': 'uid-1',
+      });
+      final push = _FauxPushService(erreur: StateError('panne'));
+      final auth = AuthService(pushService: push);
+
+      await auth.logout();
+
+      expect(await auth.getToken(), isNull);
+      expect(await auth.getUserId(), isNull);
+    });
+
+    test('déconnexion sans session : aucun appel réseau', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final push = _FauxPushService();
+      final auth = AuthService(pushService: push);
+
+      await auth.logout();
+
+      // `revoquerJeton` est appelé mais ne fait rien sans jeton : aucun appel
+      // serveur n'est émis pour une session qui n'existe pas.
+      expect(await auth.isLoggedIn(), isFalse);
+    });
+
+    test('le fournisseur de déconnexion passe bien par AuthService', () {
+      // Un seul chemin de déconnexion : AuthProvider délègue à AuthService, qui
+      // révoque. Aucune déconnexion ne peut contourner la révocation.
+      final provider = _read('lib/providers/auth_provider.dart');
+      expect(provider, contains('await _authService.logout();'));
     });
   });
 

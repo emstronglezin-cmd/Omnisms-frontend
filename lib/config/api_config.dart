@@ -190,6 +190,16 @@ class ApiConfig {
   static bool get hasPushTokenEndpoint =>
       pushTokenEndpoint != null && pushTokenEndpoint!.isNotEmpty;
 
+  /// Délai de la révocation du jeton à la déconnexion : `DELETE` sur la même
+  /// route, avec le JWT encore présent.
+  ///
+  /// Volontairement court, et bien plus court que [requestTimeout] : la
+  /// révocation est un effort de bonne volonté qui ne doit jamais retarder la
+  /// déconnexion de l'utilisateur. Au-delà de ce délai, le jeton local est
+  /// supprimé quand même et le serveur purgera le jeton à l'expiration de la
+  /// session.
+  static const Duration pushRevokeTimeout = Duration(seconds: 10);
+
   // ── Passerelle SMS ─────────────────────────────────────────────────────
   // État public du service de passerelle (transport INfiniReach).
   // Route montée côté serveur sur /api/webhooks (sms.gateway.inbound.js).

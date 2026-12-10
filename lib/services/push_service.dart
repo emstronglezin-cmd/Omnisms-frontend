@@ -64,6 +64,11 @@ enum EtatPush {
 /// locale ne se fait passer pour une notification distante, et un jeton non
 /// confirmé par le serveur n'est jamais présenté comme actif.
 class PushService {
+  /// Constructeur sans argument, réservé aux tests : il permet de simuler le
+  /// service (révocation à la déconnexion) sans initialiser Firebase.
+  @visibleForTesting
+  PushService() : this._interne();
+
   PushService._interne({http.Client? client, AuthService? authService}) {
     // Affectation dans le corps : Dart n'autorise pas `this._client` comme
     // paramètre nommé, le champ étant privé.
@@ -76,6 +81,13 @@ class PushService {
   /// Client HTTP et service d'authentification injectables : réservés aux
   /// tests, qui simulent le serveur sans aucun appel réseau réel.
   late final http.Client? _client;
+
+  /// Service d'authentification, créé seulement au premier appel réseau.
+  ///
+  /// Il n'est PAS instancié dans le constructeur : `AuthService` référence
+  /// `PushService.instance` pour révoquer le jeton à la déconnexion, et créer
+  /// les deux services l'un depuis l'autre au démarrage bouclerait à l'infini.
+  /// La création paresseuse casse ce cycle sans rien changer au comportement.
   late final AuthService? _authService;
 
   /// Constructeur réservé aux tests : il permet de vérifier les libellés
@@ -409,10 +421,102 @@ class PushService {
     }
   }
 
+  /// Révoque le jeton auprès du serveur : `DELETE /api/me/push-token`.
+  ///
+  /// À appeler AVANT la suppression du JWT local : la route est authentifiée,
+  /// et un jeton encore enregistré après une déconnexion ferait arriver des
+  /// notifications poussées sur un appareil qui n'est plus connecté à ce
+  /// compte.
+  ///
+  /// Effort de bonne volonté, conformément au besoin réel :
+  ///   * ne lève jamais, quoi que réponde le réseau ;
+  ///   * ne bloque pas au-delà de [ApiConfig.pushRevokeTimeout] (10 s), bien
+  ///     moins que le délai des appels ordinaires : la déconnexion passe avant
+  ///     la propreté du serveur ;
+  ///   * n'envoie rien si le serveur n'a jamais confirmé ce jeton (il n'y a
+  ///     alors rien à révoquer), ni si l'utilisateur n'est pas connecté ;
+  ///   * un échec est journalisé, jamais affiché comme une erreur : le jeton
+  ///     local est supprimé dans tous les cas et la session expire côté
+  ///     serveur.
+  ///
+  /// Renvoie `true` seulement si le serveur a confirmé la révocation.
+  Future<bool> revoquerJeton() async {
+    final jeton = _jeton;
+    if (jeton == null || jeton.isEmpty) return false;
+    if (!_jetonEnregistre) {
+      debugPrint('[Push] aucune révocation à envoyer : le serveur n\'a pas '
+          'confirmé ce jeton.');
+      return false;
+    }
+
+    const endpoint = ApiConfig.pushTokenEndpoint;
+    if (endpoint == null || endpoint.isEmpty) return false;
+
+    final jwt = await _jetonDeSession();
+    if (jwt == null || jwt.isEmpty) {
+      debugPrint('[Push] révocation impossible : plus de session ouverte.');
+      // Rien n'est enregistré côté serveur sans session valide : l'état local
+      // est remis à plat pour ne pas annoncer un enregistrement qui n'existe
+      // plus.
+      _jetonEnregistre = false;
+      return false;
+    }
+
+    try {
+      final client = _client ?? http.Client();
+      try {
+        final reponse = await client
+            .delete(
+              Uri.parse('${ApiConfig.baseUrl}$endpoint'),
+              headers: <String, String>{
+                ...ApiConfig.headers,
+                'Authorization': 'Bearer $jwt',
+              },
+              // Le jeton révoqué est nommé explicitement : le serveur peut
+              // vérifier qu'il supprime bien celui de cet appareil, et non le
+              // dernier enregistré pour ce compte.
+              body: jsonEncode(<String, String>{'fcmToken': jeton}),
+            )
+            .timeout(ApiConfig.pushRevokeTimeout);
+
+        if (reponse.statusCode >= 200 && reponse.statusCode < 300) {
+          _jetonEnregistre = false;
+          _enAttenteDeConnexion = false;
+          _aRetenter = false;
+          debugPrint('[Push] jeton révoqué côté serveur '
+              '(HTTP ${reponse.statusCode}).');
+          return true;
+        }
+
+        // 404 : le serveur ne connaît déjà pas ce jeton. Rien à révoquer, donc
+        // l'état local est remis à plat au lieu de laisser croire à un jeton
+        // enregistré.
+        if (reponse.statusCode == 404) {
+          _jetonEnregistre = false;
+          debugPrint('[Push] jeton déjà absent côté serveur (HTTP 404).');
+          return false;
+        }
+
+        debugPrint('[Push] révocation du jeton refusée '
+            '(HTTP ${reponse.statusCode}).');
+        return false;
+      } finally {
+        if (_client == null) client.close();
+      }
+    } catch (e) {
+      debugPrint('[Push] révocation du jeton impossible : $e');
+      return false;
+    }
+  }
+
   /// JWT de session, ou `null` si l'utilisateur n'est pas connecté.
+  ///
+  /// Le service d'authentification est créé ici, au moment de l'appel, et non
+  /// au démarrage (voir [_authService]).
   Future<String?> _jetonDeSession() async {
     try {
-      return await (_authService ?? AuthService()).getToken();
+      final service = _authService ?? AuthService();
+      return await service.getToken();
     } catch (e) {
       debugPrint('[Push] jeton de session illisible : $e');
       return null;
