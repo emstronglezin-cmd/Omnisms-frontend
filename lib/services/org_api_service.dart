@@ -31,31 +31,148 @@ class OrgApiService {
   final Uri _baseUri;
   final Duration _timeout;
 
-  /// GET /api/orgs : une page, le curseur est conservé tel quel.
-  Future<OrganizationPage> listOrganizations({
-    int? limit,
-    String? cursor,
-  }) async {
+  static Map<String, String> _page(int? limit, String? cursor) {
     if (limit != null && (limit < 1 || limit > 100)) {
       throw ArgumentError.value(limit, 'limit', 'doit être entre 1 et 100');
     }
-    final json = await _get(
-      ['api', 'orgs'],
-      {
-        if (limit != null) 'limit': '$limit',
-        if (cursor != null) 'cursor': cursor,
-      },
-    );
-    return OrganizationPage.fromJson(json);
+    return {
+      if (limit != null) 'limit': '$limit',
+      if (cursor != null) 'cursor': cursor,
+    };
   }
 
-  /// GET /api/orgs/{orgId}. Ne suppose aucun rôle ni accès.
-  Future<Organization> getOrganization(String orgId) async {
-    if (orgId.isEmpty || orgId == '.' || orgId == '..' || orgId.contains('/')) {
-      throw ArgumentError.value(orgId, 'orgId', 'identifiant invalide');
+  static String _id(String id) {
+    if (id.isEmpty || id == '.' || id == '..' || id.contains('/')) {
+      throw ArgumentError.value(id, 'id', 'identifiant invalide');
     }
-    return Organization.fromJson(await _get(['api', 'orgs', orgId], {}));
+    return id;
   }
+
+  static List<String> _org(String orgId, [List<String> suffix = const []]) => [
+    'api',
+    'orgs',
+    _id(orgId),
+    ...suffix,
+  ];
+
+  Future<OrganizationPage> listOrganizations({
+    int? limit,
+    String? cursor,
+  }) async => OrganizationPage.fromJson(
+    await _get(['api', 'orgs'], _page(limit, cursor)),
+  );
+
+  Future<Organization> getOrganization(String orgId) async =>
+      Organization.fromJson(await _get(_org(orgId), {}));
+
+  Future<ContactPage> listContacts(
+    String orgId, {
+    int? limit,
+    String? cursor,
+  }) async => ContactPage.fromJson(
+    await _get(_org(orgId, ['contacts']), _page(limit, cursor)),
+  );
+
+  Future<OrgContact> getContact(String orgId, String contactId) async =>
+      OrgContact.fromJson(
+        await _get(_org(orgId, ['contacts', _id(contactId)]), {}),
+      );
+
+  Future<ListPage> listLists(
+    String orgId, {
+    int? limit,
+    String? cursor,
+  }) async => ListPage.fromJson(
+    await _get(_org(orgId, ['lists']), _page(limit, cursor)),
+  );
+
+  Future<ContactList> getList(String orgId, String listId) async =>
+      ContactList.fromJson(await _get(_org(orgId, ['lists', _id(listId)]), {}));
+
+  Future<ContactPage> listListContacts(
+    String orgId,
+    String listId, {
+    int? limit,
+    String? cursor,
+  }) async => ContactPage.fromJson(
+    await _get(
+      _org(orgId, ['lists', _id(listId), 'contacts']),
+      _page(limit, cursor),
+    ),
+  );
+
+  Future<TemplatePage> listTemplates(
+    String orgId, {
+    int? limit,
+    String? cursor,
+  }) async => TemplatePage.fromJson(
+    await _get(_org(orgId, ['templates']), _page(limit, cursor)),
+  );
+
+  Future<MessageTemplate> getTemplate(String orgId, String templateId) async =>
+      MessageTemplate.fromJson(
+        await _get(_org(orgId, ['templates', _id(templateId)]), {}),
+      );
+
+  Future<ImportJob> getImportJob(String orgId, String jobId) async =>
+      ImportJob.fromJson(
+        await _get(_org(orgId, ['contacts', 'import', _id(jobId)]), {}),
+      );
+
+  Future<CampaignPage> listCampaigns(
+    String orgId, {
+    int? limit,
+    String? cursor,
+  }) async => CampaignPage.fromJson(
+    await _get(_org(orgId, ['campaigns']), _page(limit, cursor)),
+  );
+
+  Future<Campaign> getCampaign(String orgId, String campaignId) async =>
+      Campaign.fromJson(
+        await _get(_org(orgId, ['campaigns', _id(campaignId)]), {}),
+      );
+
+  Future<RecipientPage> listRecipients(
+    String orgId,
+    String campaignId, {
+    int? limit,
+    String? cursor,
+    String? status,
+  }) async {
+    const allowed = {
+      'queued',
+      'sent',
+      'delivered',
+      'failed',
+      'skipped_optout',
+      'skipped_invalid',
+    };
+    if (status != null && !allowed.contains(status)) {
+      throw ArgumentError.value(status, 'status', 'statut inconnu du contrat');
+    }
+    return RecipientPage.fromJson(
+      await _get(_org(orgId, ['campaigns', _id(campaignId), 'recipients']), {
+        ..._page(limit, cursor),
+        if (status != null) 'status': status,
+      }),
+    );
+  }
+
+  Future<CreditBalance> getCredits(
+    String orgId, {
+    int? limit,
+    String? cursor,
+  }) async => CreditBalance.fromJson(
+    await _get(_org(orgId, ['credits']), _page(limit, cursor)),
+  );
+
+  Future<Stats> getStats(String orgId, {DateTime? from, DateTime? to}) async =>
+      Stats.fromJson(
+        await _get(_org(orgId, ['stats']), {
+          if (from != null) 'from': from.toUtc().toIso8601String(),
+          if (to != null) 'to': to.toUtc().toIso8601String(),
+        }),
+      );
 
   Future<Map<String, dynamic>> _get(
     List<String> path,

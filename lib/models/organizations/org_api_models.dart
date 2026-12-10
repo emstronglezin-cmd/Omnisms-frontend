@@ -1,4 +1,4 @@
-// GENERATED from backend docs/openapi-orgs.yaml, SHA-256: c1419e422fe81f24bb96c6809b6dd3802a358f118d3d2bdc3c86f6ab5152cad8.
+// GENERATED from backend docs/openapi-orgs.yaml, SHA-256: f3c3b84487dd2aae4ddec02647b6e32391f68afbab415535a765de746785e253.
 // Run tool/generate_org_models.py to regenerate. Response models only.
 // The backend contract is a target and is not yet production-ready.
 

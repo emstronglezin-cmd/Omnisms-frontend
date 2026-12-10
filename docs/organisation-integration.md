@@ -1,7 +1,7 @@
 # Intégration organisations — travail préparatoire
 
 Référence : `Omnisms-backend/docs/openapi-orgs.yaml`, révision backend
-`5a40924`. Ce fichier est un **contrat cible**, et non une indication de mise
+`b357769`. Ce fichier est un **contrat cible**, et non une indication de mise
 à disposition : consulter `docs/org-readiness.md` dans le backend avant toute
 activation. Les routes étaient absentes du serveur configuré lors du contrôle.
 
@@ -19,7 +19,9 @@ valeurs `enum` restent des chaînes issues du serveur ; elles ne servent pas à
 accorder des permissions côté client.
 
 `OrgApiService` est une première implémentation **en lecture seule**, non
-branchée à l'application : liste paginée et détail d'une organisation. Elle
+branchée à l'application : lectures paginées et détails des organisations,
+contacts, listes, modèles, imports, campagnes, destinataires, crédits et
+statistiques. Elle
 utilise `AuthService`, `ApiConfig` et un délai de 35 s ; seules les lectures
 sont relancées après une erreur temporaire. Une réponse 404, 403 ou invalide
 n'est jamais transformée en données vides. Il n'existe pas d'`ApiService`
