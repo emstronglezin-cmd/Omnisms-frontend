@@ -7,10 +7,10 @@ import '../config/api_config.dart';
 import '../models/organizations/org_api_models.dart';
 import 'auth_service.dart';
 
-/// Lectures prévues par le contrat cible, non reliées à l'interface.
+/// API organisation : lectures et création d'organisation.
 ///
-/// Les routes ne sont pas montées en production. Pas de création, d'envoi ou
-/// de paiement ici tant que le backend et leur sûreté ne sont pas validés.
+/// La création n'est jamais relancée automatiquement : une réponse perdue
+/// pourrait masquer une écriture réussie. Pas d'envoi ni de paiement ici.
 /// Il n'existe pas de classe ApiService commune dans ce dépôt : on réemploie
 /// donc AuthService et ApiConfig, comme les autres services de l'application.
 class OrgApiService {
@@ -173,6 +173,59 @@ class OrgApiService {
           if (to != null) 'to': to.toUtc().toIso8601String(),
         }),
       );
+
+  /// POST /api/orgs. Aucune relance automatique d'une écriture.
+  Future<Organization> createOrganization({
+    required String name,
+    required String type,
+  }) async {
+    const types = {
+      'school',
+      'association',
+      'worship',
+      'business',
+      'ngo',
+      'other',
+    };
+    final cleanName = name.trim();
+    if (cleanName.isEmpty || cleanName.length > 200 || !types.contains(type)) {
+      throw ArgumentError('Organisation invalide');
+    }
+    final token = await _token();
+    if (token == null || token.isEmpty) {
+      throw const OrgApiException('AUTH_REQUIRED');
+    }
+    final uri = _baseUri.replace(pathSegments: ['api', 'orgs']);
+    late http.Response response;
+    try {
+      response = await _client
+          .post(
+            uri,
+            headers: {...ApiConfig.headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({'name': cleanName, 'type': type}),
+          )
+          .timeout(_timeout);
+    } on TimeoutException {
+      throw const OrgApiException('OUTCOME_UNKNOWN');
+    } on http.ClientException {
+      throw const OrgApiException('OUTCOME_UNKNOWN');
+    }
+    if (response.statusCode >= 500) {
+      throw OrgApiException('OUTCOME_UNKNOWN', statusCode: response.statusCode);
+    }
+    if (response.statusCode != 201) {
+      throw OrgApiException('HTTP_ERROR', statusCode: response.statusCode);
+    }
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) throw const FormatException();
+      return Organization.fromJson(decoded);
+    } catch (_) {
+      // 201 signifie que l'écriture a potentiellement abouti même si la
+      // réponse n'est pas exploitable. Ne jamais renvoyer automatiquement.
+      throw const OrgApiException('OUTCOME_UNKNOWN');
+    }
+  }
 
   Future<Map<String, dynamic>> _get(
     List<String> path,

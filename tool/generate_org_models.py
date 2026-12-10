@@ -72,7 +72,7 @@ def parse(typ, val):
 
 out = [f'// GENERATED from backend docs/openapi-orgs.yaml, SHA-256: {source_hash}.',
        '// Run tool/generate_org_models.py to regenerate. Response models only.',
-       '// The backend contract is a target and is not yet production-ready.', '']
+       '// Contract availability and operational readiness must be checked separately.', '']
 for name, fields in classes.items():
     out.append(f'class {name} {{')
     for field, typ, nullable, _ in fields: out.append(f'  final {typ}{"?" if nullable else ""} {field};')
