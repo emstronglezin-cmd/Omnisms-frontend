@@ -69,7 +69,14 @@ if (firebaseConfigure) {
 
 android {
     namespace = "com.omnisms.app"
-    compileSdk = flutter.compileSdkVersion
+    // Valeur FIGÉE volontairement à 36 (Android 16) au lieu de suivre
+    // `flutter.compileSdkVersion`. Google Play exige une compilation contre
+    // l'API 36 pour toute soumission à partir du 31/08/2026 : la valeur ne
+    // doit donc dépendre ni du SDK Flutter installé, ni d'une régression
+    // silencieuse du gabarit. Flutter 3.47.7 fournit déjà 36 par défaut ;
+    // l'écrire ici rend l'exigence explicite et vérifiable par un test.
+    // À remonter manuellement (jamais à baisser) quand Play relèvera la cible.
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -91,10 +98,14 @@ android {
         // greffon n'est pas appliqué et le build ne casse pas.
         applicationId = "com.omnisms.app"
         minSdk = flutter.minSdkVersion  // 24 (Android 7.0) — défaut Flutter 3.47
-        // Google Play exige Android 16 (API 36) depuis le 31/08/2026 pour
-        // toute nouvelle application et toute mise à jour. On suit donc la
-        // valeur du SDK Flutter (36) au lieu d'une valeur figée.
-        targetSdk = flutter.targetSdkVersion
+        // Valeur FIGÉE à 36 (Android 16) : Google Play exige que les nouvelles
+        // applications et les mises à jour ciblent l'API 36 depuis le
+        // 31/08/2026 (les applications existantes doivent cibler 35 ou plus
+        // pour rester visibles des nouveaux utilisateurs). Suivre
+        // `flutter.targetSdkVersion` donnait déjà 36 avec Flutter 3.47.7, mais
+        // la valeur figée garantit que la soumission ne dépend pas du SDK
+        // présent sur la machine de build. Ne jamais la baisser.
+        targetSdk = 36
         // Version lue depuis pubspec.yaml (3.0.0+3) : une seule source de
         // vérité, plus de désynchronisation Gradle/pubspec.
         versionCode = flutter.versionCode

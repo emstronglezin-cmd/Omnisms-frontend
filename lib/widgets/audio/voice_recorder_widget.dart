@@ -128,30 +128,6 @@ class _VoiceRecorderWidgetState extends State<VoiceRecorderWidget> {
     return true;
   }
 
-  /// Vérifie la permission microphone via permission_handler si disponible.
-  /// Conservé pour compatibilité ; le contrôle effectif est fait par `record`.
-  Future<bool> _checkPermission() async {
-    // ignore: depend_on_referenced_packages
-    try {
-      // Appel au package permission_handler
-      // Sur Android : vérifie/demande android.permission.RECORD_AUDIO
-      // Sur iOS : vérifie/demande NSMicrophoneUsageDescription
-      //
-      // import 'package:permission_handler/permission_handler.dart';
-      // final status = await Permission.microphone.request();
-      // return status.isGranted || status.isLimited;
-      //
-      // Note : cette implémentation sera active après `flutter pub get`
-      // avec permission_handler ^11.3.1 dans pubspec.yaml.
-      // Pour les builds sans le package (ex: CI sans pub get),
-      // on retourne true par défaut pour ne pas bloquer le développement.
-      return true; // Sera remplacé par l'appel réel après pub get
-    } catch (e) {
-      debugPrint('[VoiceRecorder] _checkPermission error: $e');
-      return false;
-    }
-  }
-
   Future<void> _startRecording() async {
     if (!mounted) return;
 

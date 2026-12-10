@@ -2,6 +2,7 @@ import 'dart:convert' show jsonDecode;
 import 'dart:io' as io;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:omnisms/services/notification_service.dart';
 
 /// Configuration Android — exigences de publication et cohérence réseau.
 ///
@@ -135,11 +136,28 @@ void main() {
   });
 
   group('Cible Android (exigence Google Play)', () {
-    test('targetSdk suit la valeur du SDK Flutter (API 36)', () {
+    test('compileSdk et targetSdk sont figés à 36 (Android 16)', () {
       final gradle = _read('android/app/build.gradle.kts');
-      expect(gradle, contains('targetSdk = flutter.targetSdkVersion'));
-      // Aucune valeur figée inférieure à 36.
-      expect(RegExp(r'targetSdk\s*=\s*3[0-5]\b').hasMatch(gradle), isFalse);
+      // Exigence Google Play : API 36 pour toute nouvelle application et toute
+      // mise à jour depuis le 31/08/2026. Les valeurs sont écrites en dur pour
+      // ne pas dépendre du SDK Flutter présent sur la machine de build.
+      expect(RegExp(r'compileSdk\s*=\s*36\b').hasMatch(gradle), isTrue,
+          reason: 'compileSdk doit valoir 36');
+      expect(RegExp(r'targetSdk\s*=\s*36\b').hasMatch(gradle), isTrue,
+          reason: 'targetSdk doit valoir 36');
+      // Aucune valeur inférieure, ni côté compilation ni côté cible.
+      expect(RegExp(r'(compileSdk|targetSdk)\s*=\s*(\d|1\d|2\d|3[0-5])\b')
+          .hasMatch(gradle), isFalse);
+      // Une valeur héritée du gabarit rendrait l'exigence invisible.
+      expect(gradle, isNot(contains('targetSdk = flutter.targetSdkVersion')));
+      expect(gradle, isNot(contains('compileSdk = flutter.compileSdkVersion')));
+    });
+
+    test('minSdk reste inchangé (aucune régression de compatibilité)', () {
+      final gradle = _read('android/app/build.gradle.kts');
+      expect(gradle, contains('minSdk = flutter.minSdkVersion'));
+      expect(RegExp(r'minSdk\s*=\s*\d+').hasMatch(gradle), isFalse,
+          reason: 'minSdk suit le défaut Flutter (24) : aucune valeur figée');
     });
 
     test('la version provient de pubspec.yaml, plus de valeurs figées', () {
@@ -227,6 +245,71 @@ void main() {
       expect(manifest, contains('android.permission.RECORD_AUDIO'));
       expect(manifest, contains('android.permission.READ_CONTACTS'));
       expect(manifest, contains('android.permission.POST_NOTIFICATIONS'));
+    });
+
+    // ── Comportement à l'exécution sur Android 16 (API 36) ─────────────────
+    // Aucun émulateur n'est disponible dans cet environnement : ces tests
+    // vérifient donc le contrat de code qui conditionne le comportement réel.
+    // Sur Android 16, READ_CONTACTS et RECORD_AUDIO restent des permissions
+    // dangereuses demandées à l'exécution ; ce qui change, c'est l'exigence de
+    // ne jamais les demander au démarrage et de traiter le refus définitif
+    // (renvoi vers les réglages) au lieu de réessayer en boucle.
+    test('READ_CONTACTS : demande à l’usage, refus définitif traité', () {
+      final natif = _read('lib/services/native_contacts_service.dart');
+      // Demande réelle via le greffon, jamais un `return true` de complaisance.
+      expect(natif, contains('FlutterContacts.permissions.request'));
+      expect(natif, contains('PermissionType.read'));
+      expect(natif, contains('permanentlyDenied'));
+      // Sortie de secours : ouvrir les réglages système.
+      expect(natif, contains('FlutterContacts.permissions.openSettings'));
+
+      final provider = _read('lib/providers/contacts_provider_v2.dart');
+      expect(provider, contains('requestPermission'));
+      expect(provider, contains('openSystemSettings'));
+      // L'accès partiel (`limited`) est accepté, comme sur Android 14+.
+      expect(provider, contains('PermissionStatusExtended.limited'));
+    });
+
+    test('RECORD_AUDIO : demande au démarrage effectif de l’enregistrement', () {
+      final widget = _read('lib/widgets/audio/voice_recorder_widget.dart');
+      // Le contrôle réel est fait par le greffon `record`, au moment où
+      // l'utilisateur déclenche l'enregistrement (pas au démarrage de l'app).
+      expect(widget, contains('hasPermission()'));
+      // Un refus affiche un message et n'essaie pas d'enregistrer quand même.
+      expect(widget, contains('Permission microphone refusée'));
+      // Aucun reliquat de permission simulée : la méthode morte qui renvoyait
+      // `true` « pour ne pas bloquer le développement » a été supprimée.
+      expect(widget, isNot(contains('_checkPermission')));
+      expect(widget, isNot(contains('Sera remplacé par l\'appel réel')));
+    });
+
+    test('READ_MEDIA_IMAGES : accès partiel et refus définitif traités', () {
+      final profil = _read('lib/screens/auth/profile_screen.dart');
+      expect(profil, contains('Permission.photos.request()'));
+      expect(profil, contains('isLimited'));
+      expect(profil, contains('isPermanentlyDenied'));
+      expect(profil, contains('openAppSettings()'));
+    });
+
+    test('POST_NOTIFICATIONS : jamais demandée au démarrage sur iOS', () {
+      // Sur Android 13+, la demande au démarrage est autorisée et non bloquante ;
+      // sur iOS elle gaspille l'unique présentation système. Le choix est
+      // porté par une fonction pure, testée sans greffon ni appareil.
+      expect(
+        shouldRequestNotificationPermissionAtStartup(
+            isAndroid: true, isWeb: false),
+        isTrue,
+      );
+      expect(
+        shouldRequestNotificationPermissionAtStartup(
+            isAndroid: false, isWeb: false),
+        isFalse,
+      );
+      expect(
+        shouldRequestNotificationPermissionAtStartup(
+            isAndroid: true, isWeb: true),
+        isFalse,
+      );
     });
   });
 
