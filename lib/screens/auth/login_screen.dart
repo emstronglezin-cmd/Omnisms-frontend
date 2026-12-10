@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../l10n/repositionnement_strings.dart';
 import '../../theme/omni_design.dart';
 import '../../theme/omni_motion.dart';
 import '../../theme/omni_responsive.dart';
@@ -263,7 +264,9 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Messagerie Sécurisée',
+                          RepositionnementStrings.promesse(
+                            View.of(context).platformDispatcher.locale,
+                          ),
                           textAlign: TextAlign.center,
                           style: OmniTypo.corps.copyWith(
                             color: OmniCouleurs.of(context).texteSecondaire,

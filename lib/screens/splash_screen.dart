@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import '../config/api_config.dart';
+import '../l10n/repositionnement_strings.dart';
 import '../services/backend_health_service.dart';
 import '../theme/omni_design.dart';
 import '../theme/omni_motion.dart';
@@ -285,7 +286,10 @@ class _SplashScreenState extends State<SplashScreen>
                     ),
                     const SizedBox(height: OmniEspace.xs),
                     Text(
-                      'Messagerie intelligente',
+                      RepositionnementStrings.promesse(
+                        View.of(context).platformDispatcher.locale,
+                      ),
+                      textAlign: TextAlign.center,
                       style: OmniTypo.secondaire.copyWith(
                         color: OmniPalette.sombreTexteSecondaire,
                         letterSpacing: 0.5,
