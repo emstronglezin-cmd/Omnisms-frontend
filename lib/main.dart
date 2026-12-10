@@ -77,10 +77,14 @@ void main() async {
   await NotificationService.instance.initialize();
 
   // Notifications à distance (FCM / APNs). L'appel est volontairement non
-  // bloquant et sans `await` : si Firebase n'est pas configuré — c'est le cas
-  // tant que google-services.json et GoogleService-Info.plist n'ont pas été
-  // fournis — l'application doit démarrer normalement, sans push. L'état
-  // exact est exposé par PushService.instance et affiché dans les réglages.
+  // bloquant et sans `await` : Firebase est câblé conditionnellement (le
+  // greffon google-services n'est appliqué sur Android que si
+  // android/app/google-services.json déclare le paquet de l'application, et
+  // GoogleService-Info.plist est absent sur iOS). Sans configuration,
+  // l'application doit démarrer normalement, sans push. L'état exact est
+  // exposé par PushService.instance et affiché dans les réglages ; le jeton,
+  // lui, est transmis au serveur dès qu'une session est ouverte (voir
+  // AuthProvider._ouvrirSession).
   if (!kIsWeb) {
     unawaited(PushService.instance.initialiser());
   }

@@ -227,10 +227,13 @@ class _NotificationsSettingsScreenState
               if (!operationnel) ...[
                 const SizedBox(height: 8),
                 Text(
+                  // L'encart ci-dessus nomme déjà la cause exacte (route
+                  // absente, session fermée, envoi non confirmé) : ce texte
+                  // n'affirme donc que ce qui reste vrai dans tous les cas.
                   'Vous recevez les notifications pendant que '
                   'l’application est ouverte. Pour être prévenu lorsqu’elle '
-                  'est fermée, la configuration Firebase et l’enregistrement '
-                  'du jeton côté serveur sont nécessaires.',
+                  'est fermée, le jeton de cet appareil doit être enregistré '
+                  'côté serveur : l’état ci-dessus indique ce qui manque.',
                   style: TextStyle(color: Colors.grey[600], fontSize: 12),
                 ),
               ],

@@ -169,18 +169,26 @@ class ApiConfig {
   static String get accountWebUrl => '$baseUrl$accountWebEndpoint';
 
   // ── Notifications push ──────────────────────────────────────────────────
-  // Endpoint attendu côté serveur pour enregistrer le jeton d'appareil d'un
-  // utilisateur connecté.
-  //
-  // Contrat souhaité :
-  //   PUT    /api/me/push-token   { token, platform: 'android' | 'ios' }
-  //   DELETE /api/me/push-token   (au moment de la déconnexion)
-  //
-  // À CE JOUR CETTE ROUTE N'EXISTE PAS. Le service push (PushService) garde
-  // donc la valeur `null`, conserve le jeton localement et signale
-  // l'attente au lieu de faire croire à un enregistrement. Renseigner cette
-  // constante suffit à activer la transmission, sans autre modification.
-  static const String? pushTokenEndpoint = null;
+  /// Enregistrement du jeton d'appareil d'un utilisateur connecté.
+  ///
+  /// Contrat serveur :
+  ///   POST   /api/me/push-token   { fcmToken, platform: 'android' | 'ios' }
+  ///   DELETE /api/me/push-token   (jeton courant, à la déconnexion)
+  ///
+  /// Les deux verbes portent sur la même route : seule la méthode change.
+  ///
+  /// La valeur reste nullable à dessein. [PushService] ne transmet rien tant
+  /// qu'elle est `null` et le signale explicitement ([PushService.enAttenteServeur])
+  /// au lieu de faire croire à un enregistrement : une route retirée ou renommée
+  /// côté serveur dégrade donc l'application sans jamais mentir à l'utilisateur.
+  // Le type nullable est volontaire : c'est lui qui permet de retirer la route
+  // sans supprimer la constante, le service push sachant alors le signaler.
+  // ignore: unnecessary_nullable_for_final_variable_declarations
+  static const String? pushTokenEndpoint = '/api/me/push-token';
+
+  /// Vrai si une route d'enregistrement du jeton est configurée.
+  static bool get hasPushTokenEndpoint =>
+      pushTokenEndpoint != null && pushTokenEndpoint!.isNotEmpty;
 
   // ── Passerelle SMS ─────────────────────────────────────────────────────
   // État public du service de passerelle (transport INfiniReach).
