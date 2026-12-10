@@ -4,20 +4,41 @@ import '../../theme/omni_design.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../config/api_config.dart';
+import '../config/build_flags.dart';
 import '../providers/auth_provider.dart';
 import '../services/payment_service.dart';
 
 /// SubscriptionScreen — Abonnement Premium OmniSMS
 ///
-/// Workflow :
+/// Deux modes, décidés à la compilation par [kStoreBuild]
+/// (`lib/config/build_flags.dart`) :
+///
+/// ## Mode « store » (binaires soumis à Google Play et à l'App Store)
+/// Aucun achat n'est possible dans l'application : pas de prix, pas de bouton
+/// d'abonnement, aucune incitation. L'écran affiche l'état réel du compte, lu
+/// sur le serveur, et un lien vers le site web où l'abonnement se gère. C'est
+/// ce qu'exigent les règles Play Payments (sections 2 et 4) et App Review
+/// Guidelines 3.1.1 : un abonnement qui débloque des fonctionnalités
+/// numériques ne peut pas être vendu via un paiement externe atteint depuis
+/// l'application, et aucune exception ne couvre le marché visé.
+///
+/// ## Mode complet (cible web, builds internes)
+/// Workflow historique, inchangé :
 ///   1. Utilisateur clique "S'abonner maintenant"
 ///   2. POST /api/payment/leekpay { userId, amount, currency }
 ///   3. Backend retourne { success, checkout_url }
 ///   4. On ouvre checkout_url dans le navigateur
 ///   5. LeekPay → webhook → Firebase premium activé
 ///   6. Au retour, on vérifie le statut premium
+///
+/// Dans les deux modes, l'état Premium provient du backend
+/// (`GET /api/payment/user-status`) : jamais du seul retour du navigateur.
 class SubscriptionScreen extends StatefulWidget {
-  const SubscriptionScreen({super.key});
+  const SubscriptionScreen({super.key, this.paymentService});
+
+  /// Injectable pour les tests (service de paiement simulé).
+  final PaymentService? paymentService;
 
   @override
   State<SubscriptionScreen> createState() => _SubscriptionScreenState();
@@ -25,7 +46,7 @@ class SubscriptionScreen extends StatefulWidget {
 
 class _SubscriptionScreenState extends State<SubscriptionScreen>
     with WidgetsBindingObserver {
-  final PaymentService _paymentService = PaymentService();
+  late final PaymentService _paymentService;
 
   bool _isLoading = false;
   bool _isPremium = false;
@@ -41,6 +62,9 @@ class _SubscriptionScreenState extends State<SubscriptionScreen>
   @override
   void initState() {
     super.initState();
+    // `late` : la valeur injectée par les tests vient du widget, qui n'est pas
+    // encore accessible au moment de l'initialisation des champs.
+    _paymentService = widget.paymentService ?? PaymentService();
     WidgetsBinding.instance.addObserver(this);
     _checkPremiumStatus();
   }
@@ -78,11 +102,17 @@ class _SubscriptionScreenState extends State<SubscriptionScreen>
 
     try {
       final result = await _paymentService.getUserPremiumStatus(userId);
+      if (result['success'] != true) return;
+      final premium = result['premium'] == true;
+      final abonne = result['isSubscribed'] == true;
       if (mounted) {
         setState(() {
-          _isPremium = result['premium'] == true ||
-              result['isSubscribed'] == true;
+          _isPremium = premium || abonne;
         });
+        // L'état lu sur le serveur est republié globalement, sans second
+        // appel réseau : le badge des Paramètres et tout écran qui dépend de
+        // Premium voient la même valeur que cet écran.
+        auth.appliquerStatutPremium(premium: premium, abonne: abonne);
       }
     } catch (e) {
       debugPrint('[Subscription] checkPremiumStatus error: $e');
@@ -90,7 +120,20 @@ class _SubscriptionScreenState extends State<SubscriptionScreen>
   }
 
   // ── Lancer le paiement LeekPay ───────────────────────────────
-  Future<void> _handleSubscribePressed() async {
+    /// Mode complet uniquement (cible web, builds internes).
+    ///
+    /// Dans un binaire soumis aux magasins, ce parcours n'est pas atteignable :
+    /// l'écran n'affiche aucun bouton d'achat et cette méthode s'arrête
+    /// immédiatement. Le garde-fou est conservé même si l'interface change, pour
+    /// qu'aucun chemin (route profonde, retour navigateur, code futur) ne puisse
+    /// rouvrir un paiement dans l'application.
+    Future<void> _handleSubscribePressed() async {
+      if (kStoreBuild) {
+        debugPrint('[Subscription] achat dans l\'application désactivé '
+            '($kStoreBuildFlagName=true) : gestion sur le site web.');
+        return;
+      }
+
     final auth = context.read<AuthProvider>();
     final user = auth.currentUser;
 
@@ -284,6 +327,9 @@ class _SubscriptionScreenState extends State<SubscriptionScreen>
   Widget build(BuildContext context) {
     final isWeb =
         kIsWeb && MediaQuery.of(context).size.width >= 600;
+
+      // Binaires soumis aux magasins : écran informatif, aucun achat.
+      if (kStoreBuild) return _ecranGestionSurLeWeb(context);
 
     return Scaffold(
       backgroundColor:
@@ -586,6 +632,205 @@ class _SubscriptionScreenState extends State<SubscriptionScreen>
       ),
     );
   }
+
+    // ── Mode « store » : écran informatif, aucun achat dans l'application ────
+    /// Affiche l'état réel du compte et renvoie vers le site web où l'abonnement
+    /// se gère.
+    ///
+    /// Volontairement dépourvu de prix, de liste d'avantages et de bouton
+    /// d'achat : les règles Google Play Payments (sections 2 et 4) et App Review
+    /// Guidelines 3.1.1 interdisent de vendre depuis l'application un abonnement
+    /// qui débloque des fonctionnalités numériques via un paiement externe, et
+    /// une incitation à acheter ailleurs depuis l'application est traitée de la
+    /// même manière. L'écran ne prétend donc rien vendre : il constate un état,
+    /// lu sur le serveur, et indique où l'abonnement se gère.
+    Widget _ecranGestionSurLeWeb(BuildContext context) {
+      final accent = Theme.of(context).primaryColor;
+      final hote = ApiConfig.premiumManagementHost;
+
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('OmniSMS Premium'),
+          centerTitle: true,
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              tooltip: 'Actualiser le statut',
+              onPressed: _checkPremiumStatus,
+            ),
+          ],
+        ),
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // ── Erreur (ouverture du site impossible) ────────────
+              if (_errorMessage != null)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 16),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: OmniPalette.erreur.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                        color: OmniPalette.erreur.withValues(alpha: 0.4)),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.error_outline,
+                          color: OmniPalette.erreur, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _errorMessage!,
+                          style: const TextStyle(
+                              color: OmniPalette.erreur, fontSize: 13),
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () => setState(() => _errorMessage = null),
+                        child: const Icon(Icons.close,
+                            color: OmniPalette.erreur, size: 16),
+                      ),
+                    ],
+                  ),
+                ),
+
+              // ── État du compte, tel que lu sur le serveur ────────
+              if (_isPremium)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 20),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 20, vertical: 12),
+                  decoration: BoxDecoration(
+                    // Même dégradé que le bandeau du mode complet : une seule
+                    // palette pour les deux modes.
+                    gradient: const LinearGradient(
+                      colors: [OmniPalette.succes, Color(0xFF69f0ae)],
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.verified, color: Colors.white, size: 24),
+                      SizedBox(width: 8),
+                      Text(
+                        'Premium actif sur ce compte',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+              Container(
+                padding: const EdgeInsets.all(32),
+                child: Icon(
+                  Icons.workspace_premium,
+                  size: 96,
+                  color: _isPremium ? OmniPalette.succes : accent,
+                ),
+              ),
+
+              Text(
+                'OmniSMS Premium',
+                style: Theme.of(context)
+                    .textTheme
+                    .headlineMedium
+                    ?.copyWith(fontWeight: FontWeight.bold),
+                textAlign: TextAlign.center,
+              ),
+
+              const SizedBox(height: 12),
+
+              Text(
+                _isPremium
+                    ? 'Votre abonnement est actif. Cet état est lu sur le '
+                        'serveur OmniSMS, il ne dépend pas de cet appareil.'
+                    : 'Votre abonnement Premium se gère sur le site web '
+                        'OmniSMS.',
+                style: Theme.of(context).textTheme.bodyMedium,
+                textAlign: TextAlign.center,
+              ),
+
+              const SizedBox(height: 24),
+
+              // ── Lien vers le site de gestion ─────────────────────
+              // Bouton d'ouverture du navigateur, pas bouton d'achat : aucune
+              // offre, aucun prix et aucun moyen de paiement ne transitent par
+              // l'application.
+              if (ApiConfig.hasPremiumManagementUrl)
+                SizedBox(
+                  height: 56,
+                  child: OutlinedButton.icon(
+                    onPressed: _ouvrirLeSiteDeGestion,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: accent,
+                      side: BorderSide(color: accent),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                    icon: const Icon(Icons.open_in_new, size: 22),
+                    label: const Text(
+                      'Ouvrir le site OmniSMS',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+
+              const SizedBox(height: 12),
+
+              if (ApiConfig.hasPremiumManagementUrl)
+                Text(
+                  'Adresse : $hote',
+                  style: Theme.of(context).textTheme.bodySmall,
+                  textAlign: TextAlign.center,
+                ),
+
+              const SizedBox(height: 24),
+
+              Text(
+                'Aucun achat n\'est effectué dans l\'application.',
+                style: Theme.of(context).textTheme.bodySmall,
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    /// Ouvre le site de gestion de l'abonnement dans le navigateur système.
+    ///
+    /// L'échec n'est jamais silencieux : l'adresse est rappelée à l'utilisateur
+    /// pour qu'il puisse la saisir lui-même.
+    Future<void> _ouvrirLeSiteDeGestion() async {
+      final uri = Uri.parse(ApiConfig.premiumManagementUrl);
+      try {
+        final ouvert = await launchUrl(uri, mode: LaunchMode.externalApplication);
+        if (!ouvert && mounted) {
+          setState(() {
+            _errorMessage = 'Le site ne s\'est pas ouvert. Saisissez '
+                '${ApiConfig.premiumManagementHost} dans votre navigateur.';
+          });
+        }
+      } catch (e) {
+        debugPrint('[Subscription] ouverture du site de gestion impossible : $e');
+        if (mounted) {
+          setState(() {
+            _errorMessage = 'Impossible d\'ouvrir le site. Saisissez '
+                '${ApiConfig.premiumManagementHost} dans votre navigateur.';
+          });
+        }
+      }
+    }
 
   Widget _buildFeatureItem(
     BuildContext context,

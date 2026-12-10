@@ -124,6 +124,32 @@ class ApiConfig {
   static bool get hasPrivacyPolicy =>
       privacyPolicyUrl.startsWith('https://');
 
+  // ── Gestion de l'abonnement hors de l'application ────────────────────────
+  /// Site web où l'abonnement Premium se gère.
+  ///
+  /// Utilisé uniquement par les binaires soumis aux magasins (voir
+  /// `kStoreBuild` dans `lib/config/build_flags.dart`) : leurs règles
+  /// interdisent d'y vendre un abonnement numérique via un paiement externe.
+  /// L'écran affiche alors l'état réel du compte, lu sur le serveur, et un
+  /// lien vers ce site. Aucun prix et aucune incitation à l'achat ne sont
+  /// affichés dans l'application.
+  ///
+  /// Valeur vérifiée en ligne à la date de ce changement : le site publié est
+  /// bien celui-ci. `omnisms.app` ne résout pas encore (aucun enregistrement
+  /// DNS) et n'est donc pas utilisé : l'application ne livre aucun lien mort.
+  /// Quand le domaine définitif existera, il suffira de remplacer cette
+  /// constante.
+  static const String premiumManagementUrl =
+      'https://omnisms-frontend-drab.vercel.app/';
+
+  /// Vrai si l'URL de gestion de l'abonnement est renseignée.
+  static bool get hasPremiumManagementUrl =>
+      premiumManagementUrl.startsWith('https://');
+
+  /// Hôte affiché à l'utilisateur (jamais l'URL complète, plus lisible).
+  static String get premiumManagementHost =>
+      Uri.parse(premiumManagementUrl).host;
+
   // ── Suppression du compte (conformité Google Play / App Store) ──
   // Le backend expose un parcours complet dans `routes/accountDeletion.js`,
   // monté sur /api/account :
