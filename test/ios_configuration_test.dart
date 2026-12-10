@@ -239,6 +239,31 @@ void main() {
     });
   });
 
+  group('Firebase iOS (notifications à distance)', () {
+    test('GoogleService-Info.plist, s’il existe, est bien embarqué par Xcode', () {
+      final plist = File('$_ios/Runner/GoogleService-Info.plist');
+      if (!plist.existsSync()) {
+        // Absent : les notifications à distance sont indisponibles sur iOS.
+        // L'application ne doit pas le simuler : PushService traduit l'échec
+        // d'initialisation de Firebase en état explicite, et le fichier
+        // attendu est nommé dans le message affiché à l'utilisateur.
+        final push = File('lib/services/push_service.dart').readAsStringSync();
+        expect(push.contains('GoogleService-Info.plist'), isTrue);
+        expect(push.contains('configurationAbsente'), isTrue);
+        return;
+      }
+      // Présent : encore faut-il qu'il soit copié dans le bundle. Sinon
+      // Firebase.initializeApp() échoue au lancement, sans erreur évidente.
+      final projet = _read(_pbxproj);
+      expect(
+        _count(projet, 'GoogleService-Info.plist in Resources'),
+        greaterThanOrEqualTo(1),
+        reason: 'GoogleService-Info.plist existe dans ios/Runner/ mais n’est '
+            'pas dans la phase « Copy Bundle Resources » du projet Xcode',
+      );
+    });
+  });
+
   group('Manifeste de confidentialité Apple', () {
     test('le fichier existe et est un plist valide', () {
       final contenu = _read(_privacy);

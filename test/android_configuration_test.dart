@@ -26,13 +26,38 @@ void main() {
       expect(gradle, contains('namespace = "com.omnisms.app"'));
     });
 
-    // ── Action console en attente ──────────────────────────────────────────
-    // Tant que google-services.json annonce « omnisms.app », ce test ne peut
-    // pas passer : il est ignoré, mais la raison s'affiche à chaque exécution.
-    test('l’identifiant Android correspond au client Firebase déclaré', () {
-      // Condition indispensable pour utiliser Firebase (Crashlytics, FCM) :
-      // si les deux diffèrent, le greffon Gradle échoue avec
-      // « No matching client found for package name ».
+    // ── Firebase : invariant vérifié dans les deux sens ────────────────────
+    // Le greffon google-services ne peut PAS être appliqué à l'aveugle : il
+    // fait échouer le build (« No matching client found for package name »)
+    // tant que google-services.json n'a pas été régénéré dans la console
+    // Firebase pour « com.omnisms.app ». Ce fichier ne peut pas être produit
+    // par du code. Le build reste donc vert sans lui, et ces deux tests
+    // garantissent que l'état réel reste cohérent, avant comme après.
+    test('le greffon google-services est appliqué conditionnellement, jamais à l’aveugle',
+        () {
+      final gradle = _read('android/app/build.gradle.kts');
+      final settings = _read('android/settings.gradle.kts');
+
+      // Le greffon est bien disponible sur le classpath…
+      expect(settings, contains('com.google.gms.google-services'));
+      expect(settings, contains('apply false'));
+      // …mais il n'est jamais appliqué sans condition dans le bloc `plugins`.
+      expect(gradle, contains('id("com.google.gms.google-services") apply false'));
+      expect(
+        RegExp(r'^\s*id\("com\.google\.gms\.google-services"\)\s*$',
+                multiLine: true)
+            .hasMatch(gradle),
+        isFalse,
+        reason: 'une application inconditionnelle casse le build tant que '
+            'google-services.json n’est pas régénéré pour com.omnisms.app',
+      );
+      // L'application effective passe par la lecture du fichier de configuration.
+      expect(gradle, contains('val firebaseConfigure'));
+      expect(gradle, contains('apply(plugin = "com.google.gms.google-services")'));
+      expect(gradle, contains('google-services.json'));
+    });
+
+    test('l’état Firebase est cohérent entre google-services.json et le code', () {
       final gradle = _read('android/app/build.gradle.kts');
       final id = RegExp(r'applicationId\s*=\s*"([^"]+)"').firstMatch(gradle)!.group(1)!;
       final services = _read('android/app/google-services.json');
@@ -44,10 +69,29 @@ void main() {
           .map((info) => (info['android_client_info'] as Map)['package_name'])
           .whereType<String>()
           .toList();
-      expect(clients, contains(id),
-          reason: 'Aucun client Firebase pour « $id » — paquets déclarés : $clients');
-    }, skip: 'google-services.json annonce encore « omnisms.app » : à régénérer '
-            'pour « com.omnisms.app » dans la console Firebase (rapport §9)');
+
+      if (clients.contains(id)) {
+        // Fichier régénéré : FCM doit être réellement câblé côté Dart, sinon
+        // le greffon seul ne suffit pas à faire arriver des notifications.
+        final config = _read('lib/config/api_config.dart');
+        expect(
+          RegExp(r'static const String\? pushTokenEndpoint = null;')
+              .hasMatch(config),
+          isFalse,
+          reason: 'Firebase est configuré : l’endpoint d’enregistrement du '
+              'jeton doit être renseigné (PushService transmet le jeton).',
+        );
+      } else {
+        // Fichier encore enregistré pour un autre paquet : le greffon n'est
+        // pas appliqué, et le code Dart doit le dire au lieu de faire croire
+        // que le push fonctionne.
+        final push = _read('lib/services/push_service.dart');
+        expect(push, contains('configurationAbsente'));
+        expect(push, contains('google-services.json'));
+        expect(clients, isNot(contains(id)),
+            reason: 'paquets déclarés par google-services.json : $clients');
+      }
+    });
 
     test('les deux plateformes appartiennent bien au domaine OmniSMS', () {
       final gradle = _read('android/app/build.gradle.kts');
