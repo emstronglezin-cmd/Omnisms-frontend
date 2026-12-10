@@ -8,6 +8,8 @@ import '../../config/build_flags.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import '../../providers/auth_provider.dart';
 import '../auth/profile_screen.dart';
+import '../organizations/organizations_screen.dart';
+import '../../l10n/organization_strings.dart';
 import 'notifications_settings_screen.dart';
 import 'theme_settings_screen.dart';
 import 'statistics_screen.dart';
@@ -137,6 +139,16 @@ class SettingsScreen extends StatelessWidget {
             },
           ),
           
+          ListTile(
+            leading: const Icon(Icons.business_outlined),
+            title: Text(OrganizationStrings(View.of(context).platformDispatcher.locale).title),
+            subtitle: Text(OrganizationStrings(View.of(context).platformDispatcher.locale).subtitle),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const OrganizationsScreen()),
+            ),
+          ),
+
           ListTile(
             leading: const Icon(Icons.notifications_outlined),
             title: const Text('Notifications'),
