@@ -7,9 +7,18 @@ import '../config/api_config.dart';
 import '../models/models.dart';
 import 'google_oauth_flow.dart';
 import 'otp_service.dart';
+import 'push_service.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
 class AuthService {
+  /// [pushService] est injectable pour les tests : la déconnexion révoque le
+  /// jeton de notification poussée, ce qui exige de simuler le serveur sans
+  /// aucun appel réseau réel.
+  AuthService({PushService? pushService})
+      : _pushService = pushService ?? PushService.instance;
+
+  final PushService _pushService;
+
   static const String _tokenKey  = 'auth_token';
   static const String _userIdKey = 'user_id';
 
@@ -698,7 +707,27 @@ class AuthService {
   }
 
   // ── Logout ────────────────────────────────────────────────────
+  /// Ferme la session.
+  ///
+  /// Ordre imposé par le serveur : la révocation du jeton de notification
+  /// poussée passe AVANT la suppression du JWT local, parce que
+  /// `DELETE /api/me/push-token` est une route authentifiée. Sans cet ordre, le
+  /// jeton resterait enregistré pour un compte dont l'appareil est déconnecté et
+  /// l'utilisateur continuerait de recevoir des notifications poussées après sa
+  /// déconnexion.
+  ///
+  /// La révocation est un effort de bonne volonté : elle ne lève jamais et est
+  /// bornée par un délai court ([ApiConfig.pushRevokeTimeout]), donc la
+  /// déconnexion aboutit même hors ligne ou face à un backend endormi.
   Future<void> logout() async {
+    try {
+      await _pushService.revoquerJeton();
+    } catch (e) {
+      // Double filet : `revoquerJeton` ne lève pas, mais la déconnexion ne doit
+      // dépendre d'aucun appel réseau, quoi qu'il arrive.
+      debugPrint('[AuthService] révocation du jeton push ignorée : $e');
+    }
+
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_tokenKey);
     await prefs.remove(_userIdKey);

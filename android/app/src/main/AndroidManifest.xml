@@ -1,7 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Permissions pour l'accès réseau -->
+    <!-- Permission réseau.
+
+         `ACCESS_NETWORK_STATE` a été RETIRÉE : aucune ligne de code Dart ne
+         consulte l'état du réseau (ni `connectivity_plus` ni API équivalente),
+         et le greffon Flutter ne l'utilise pas non plus. Une permission
+         déclarée sans usage est une permission orpheline : elle n'apporte rien
+         et doit être justifiée dans la fiche Play. Les échecs réseau sont
+         traités là où ils se produisent (délais dépassés, réponses serveur),
+         voir `BackendHealthService` et les messages de `AuthService`. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Photos de profil (POST /api/me/avatar) :
          Sans ces permissions, image_picker ne peut pas lire le fichier renvoyé
@@ -82,6 +89,13 @@
                  Chemins revendiqués, volontairement limités :
                    • /                       → retour « app » (racine de la PWA)
                    • /auth/google/…          → retours login et contacts
+
+                 Un SEUL hôte est revendiqué. `omnisms.vercel.app` a été
+                 retiré : le domaine ne correspond à aucun déploiement Vercel
+                 (vérifié en ligne : HTTP 404 « DEPLOYMENT_NOT_FOUND »), donc
+                 `autoVerify` échoue forcément, Android ouvre le dialogue
+                 « Ouvrir avec » et la Console Play signale des liens non
+                 vérifiés. Revendiquer un hôte mort ne peut que nuire.
                  ─────────────────────────────────────────────────────────── -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW"/>
@@ -94,14 +108,6 @@
                 <data
                     android:scheme="https"
                     android:host="omnisms-frontend-drab.vercel.app"
-                    android:pathPrefix="/auth/google/"/>
-                <data
-                    android:scheme="https"
-                    android:host="omnisms.vercel.app"
-                    android:path="/"/>
-                <data
-                    android:scheme="https"
-                    android:host="omnisms.vercel.app"
                     android:pathPrefix="/auth/google/"/>
             </intent-filter>
 

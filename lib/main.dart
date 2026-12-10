@@ -29,6 +29,7 @@ import 'services/presence_service.dart';
 import 'widgets/common/presence_cycle_de_vie.dart';
 
 // Screens — use canonical paths only
+import 'services/backend_health_service.dart';
 import 'screens/splash_screen.dart';
 import 'widgets/common/liquid_glass.dart';
 import 'screens/auth/login_screen.dart';
@@ -77,10 +78,14 @@ void main() async {
   await NotificationService.instance.initialize();
 
   // Notifications à distance (FCM / APNs). L'appel est volontairement non
-  // bloquant et sans `await` : si Firebase n'est pas configuré — c'est le cas
-  // tant que google-services.json et GoogleService-Info.plist n'ont pas été
-  // fournis — l'application doit démarrer normalement, sans push. L'état
-  // exact est exposé par PushService.instance et affiché dans les réglages.
+  // bloquant et sans `await` : Firebase est câblé conditionnellement (le
+  // greffon google-services n'est appliqué sur Android que si
+  // android/app/google-services.json déclare le paquet de l'application, et
+  // GoogleService-Info.plist est absent sur iOS). Sans configuration,
+  // l'application doit démarrer normalement, sans push. L'état exact est
+  // exposé par PushService.instance et affiché dans les réglages ; le jeton,
+  // lui, est transmis au serveur dès qu'une session est ouverte (voir
+  // AuthProvider._ouvrirSession).
   if (!kIsWeb) {
     unawaited(PushService.instance.initialiser());
   }
@@ -131,7 +136,15 @@ void _installErrorHandlers() {
 }
 
 class OmniSMSApp extends StatelessWidget {
-  const OmniSMSApp({super.key});
+  const OmniSMSApp({super.key, this.santeBackend});
+
+  /// Sonde de disponibilité du backend, injectable.
+  ///
+  /// En production elle vaut `null` et l'écran de démarrage crée la sienne.
+  /// Les tests l'injectent pour rester hermétiques : sans cela, le test
+  /// d'application complète dépendrait de l'état du réseau du poste qui
+  /// l'exécute, donc il pourrait échouer sans aucun défaut du code.
+  final BackendHealthService? santeBackend;
 
   @override
   Widget build(BuildContext context) {
@@ -181,7 +194,7 @@ class OmniSMSApp extends StatelessWidget {
               : '') {
             '/privacy' => const PrivacyPolicyScreen(),
             '/terms' => const TermsOfServiceScreen(),
-            _ => const SplashScreen(),
+            _ => SplashScreen(sante: santeBackend),
           },
           routes: {
             '/login': (_) => const LoginScreen(),

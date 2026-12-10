@@ -124,6 +124,32 @@ class ApiConfig {
   static bool get hasPrivacyPolicy =>
       privacyPolicyUrl.startsWith('https://');
 
+  // ── Gestion de l'abonnement hors de l'application ────────────────────────
+  /// Site web où l'abonnement Premium se gère.
+  ///
+  /// Utilisé uniquement par les binaires soumis aux magasins (voir
+  /// `kStoreBuild` dans `lib/config/build_flags.dart`) : leurs règles
+  /// interdisent d'y vendre un abonnement numérique via un paiement externe.
+  /// L'écran affiche alors l'état réel du compte, lu sur le serveur, et un
+  /// lien vers ce site. Aucun prix et aucune incitation à l'achat ne sont
+  /// affichés dans l'application.
+  ///
+  /// Valeur vérifiée en ligne à la date de ce changement : le site publié est
+  /// bien celui-ci. `omnisms.app` ne résout pas encore (aucun enregistrement
+  /// DNS) et n'est donc pas utilisé : l'application ne livre aucun lien mort.
+  /// Quand le domaine définitif existera, il suffira de remplacer cette
+  /// constante.
+  static const String premiumManagementUrl =
+      'https://omnisms-frontend-drab.vercel.app/';
+
+  /// Vrai si l'URL de gestion de l'abonnement est renseignée.
+  static bool get hasPremiumManagementUrl =>
+      premiumManagementUrl.startsWith('https://');
+
+  /// Hôte affiché à l'utilisateur (jamais l'URL complète, plus lisible).
+  static String get premiumManagementHost =>
+      Uri.parse(premiumManagementUrl).host;
+
   // ── Suppression du compte (conformité Google Play / App Store) ──
   // Le backend expose un parcours complet dans `routes/accountDeletion.js`,
   // monté sur /api/account :
@@ -143,18 +169,36 @@ class ApiConfig {
   static String get accountWebUrl => '$baseUrl$accountWebEndpoint';
 
   // ── Notifications push ──────────────────────────────────────────────────
-  // Endpoint attendu côté serveur pour enregistrer le jeton d'appareil d'un
-  // utilisateur connecté.
-  //
-  // Contrat souhaité :
-  //   PUT    /api/me/push-token   { token, platform: 'android' | 'ios' }
-  //   DELETE /api/me/push-token   (au moment de la déconnexion)
-  //
-  // À CE JOUR CETTE ROUTE N'EXISTE PAS. Le service push (PushService) garde
-  // donc la valeur `null`, conserve le jeton localement et signale
-  // l'attente au lieu de faire croire à un enregistrement. Renseigner cette
-  // constante suffit à activer la transmission, sans autre modification.
-  static const String? pushTokenEndpoint = null;
+  /// Enregistrement du jeton d'appareil d'un utilisateur connecté.
+  ///
+  /// Contrat serveur :
+  ///   POST   /api/me/push-token   { fcmToken, platform: 'android' | 'ios' }
+  ///   DELETE /api/me/push-token   (jeton courant, à la déconnexion)
+  ///
+  /// Les deux verbes portent sur la même route : seule la méthode change.
+  ///
+  /// La valeur reste nullable à dessein. [PushService] ne transmet rien tant
+  /// qu'elle est `null` et le signale explicitement ([PushService.enAttenteServeur])
+  /// au lieu de faire croire à un enregistrement : une route retirée ou renommée
+  /// côté serveur dégrade donc l'application sans jamais mentir à l'utilisateur.
+  // Le type nullable est volontaire : c'est lui qui permet de retirer la route
+  // sans supprimer la constante, le service push sachant alors le signaler.
+  // ignore: unnecessary_nullable_for_final_variable_declarations
+  static const String? pushTokenEndpoint = '/api/me/push-token';
+
+  /// Vrai si une route d'enregistrement du jeton est configurée.
+  static bool get hasPushTokenEndpoint =>
+      pushTokenEndpoint != null && pushTokenEndpoint!.isNotEmpty;
+
+  /// Délai de la révocation du jeton à la déconnexion : `DELETE` sur la même
+  /// route, avec le JWT encore présent.
+  ///
+  /// Volontairement court, et bien plus court que [requestTimeout] : la
+  /// révocation est un effort de bonne volonté qui ne doit jamais retarder la
+  /// déconnexion de l'utilisateur. Au-delà de ce délai, le jeton local est
+  /// supprimé quand même et le serveur purgera le jeton à l'expiration de la
+  /// session.
+  static const Duration pushRevokeTimeout = Duration(seconds: 10);
 
   // ── Passerelle SMS ─────────────────────────────────────────────────────
   // État public du service de passerelle (transport INfiniReach).
@@ -236,10 +280,15 @@ class ApiConfig {
   // L'hôte du backend est ajouté par mesure défensive : si le serveur y
   // renvoyait un code, le lien serait reconnu. La correction réelle est côté
   // serveur (GOOGLE_FLUTTER_REDIRECT_URI=omnisms://auth/google/callback).
+  //
+  // Deux hôtes ont été RETIRÉS de cette liste : `omnisms.vercel.app` (aucun
+  // déploiement Vercel, HTTP 404 DEPLOYMENT_NOT_FOUND) et `omnisms.onrender.com`
+  // (HTTP 404). Un hôte qui n'existe pas ne peut porter aucun retour OAuth : le
+  // garder dans une liste d'autorisation, c'est entretenir une configuration qui
+  // ne correspond à rien de réel, et revendiquer un domaine mort dans le
+  // manifeste Android fait échouer la vérification des App Links.
   static const List<String> googleCallbackHosts = <String>[
     'omnisms-frontend-drab.vercel.app',
-    'omnisms.vercel.app',
-    'omnisms.onrender.com',
     // Hôte réel de l'API : voir le commentaire ci-dessus.
     'omnisms-backend.onrender.com',
   ];
@@ -289,4 +338,24 @@ class ApiConfig {
   static const Duration connectionTimeout = Duration(seconds: 60);
   // Premier appel après inactivité (wakeup)
   static const Duration wakeupTimeout = Duration(seconds: 70);
+
+  /// Route de santé du backend, sans authentification.
+  ///
+  /// Vérifiée en ligne à la date de ce changement : `GET {baseUrl}/health`
+  /// répond 200 avec un corps JSON (`status`, `uptime`, `checks`). La racine
+  /// répond aussi, mais `/health` est la route prévue pour cet usage et ne
+  /// dépend d'aucun jeton.
+  static const String healthEndpoint = '/health';
+
+  /// Délai d'une sonde de disponibilité du backend (écran de démarrage).
+  ///
+  /// Render, en offre gratuite, met 10 à 30 secondes à réveiller un conteneur
+  /// endormi. Une sonde doit donc laisser ce temps-là, sans pour autant
+  /// immobiliser le démarrage pendant une minute : 35 secondes, soit la fenêtre
+  /// de réveil annoncée plus la marge de négociation TLS.
+  ///
+  /// Une sonde en échec est relancée (voir `BackendHealthService.sonderAvecRelances`) :
+  /// deux tentatives couvrent 70 secondes, exactement la fenêtre de
+  /// [wakeupTimeout] déjà appliquée aux appels critiques.
+  static const Duration backendProbeTimeout = Duration(seconds: 35);
 }

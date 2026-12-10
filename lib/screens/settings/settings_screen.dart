@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/api_config.dart';
+import '../../config/build_flags.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import '../../providers/auth_provider.dart';
 import '../auth/profile_screen.dart';
@@ -177,7 +178,13 @@ class SettingsScreen extends StatelessWidget {
           ListTile(
             leading: const Icon(Icons.workspace_premium_outlined),
             title: const Text('Abonnement'),
-            subtitle: const Text('Gérer votre abonnement'),
+            // Binaires soumis aux magasins : l'abonnement ne s'achète pas dans
+            // l'application, l'intitulé annonce ce que l'écran fait réellement.
+            // Aucun prix ni offre n'est affiché. Le badge Premium ci-dessus
+            // reste l'état réel du compte, lu sur le serveur.
+            subtitle: Text(
+              kStoreBuild ? 'Statut de votre compte' : 'Gérer votre abonnement',
+            ),
             trailing: const Icon(Icons.chevron_right),
             onTap: () {
               Navigator.of(context).push(

@@ -5,6 +5,7 @@ import '../services/notification_navigation.dart';
 
 import 'package:provider/provider.dart';
 
+import '../config/build_flags.dart';
 import '../providers/auth_provider.dart';
 import '../providers/contacts_provider_v2.dart';
 import '../providers/groups_provider.dart';
@@ -49,6 +50,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
           debugPrint('[Notification] ouverture différée impossible : $e');
         },
       );
+      // `/api/auth/me` ne renvoie pas toujours `isSubscribed`, ce qui rendrait
+      // l'état Premium faux (compte abonné affiché comme non abonné). On relit
+      // donc le statut sur le serveur, après l'affichage de l'écran :
+      // l'appel ne bloque jamais l'interface et un échec laisse l'état
+      // précédent en place.
+      final auth = context.read<AuthProvider>();
+      if (auth.isLoggedIn) {
+        auth.rafraichirStatutPremium();
+      }
     });
   }
 
@@ -544,7 +554,10 @@ class _VueWebInchangee extends StatelessWidget {
             const SizedBox(height: 12),
             _buildQuickAction(
               context,
-              'Abonnement',
+              // Binaires soumis aux magasins : l'intitulé annonce ce que
+              // l'écran fait réellement (consulter l'état du compte), pas une
+              // offre à acheter.
+              kStoreBuild ? 'Premium' : 'Abonnement',
               Icons.workspace_premium,
               const Color(0xFFFFD700),
               isWeb,
@@ -1035,8 +1048,14 @@ class _ActionsRapides extends StatelessWidget {
         ),
       ),
       _ActionRapide(
-        titre: 'Abonnement',
-        sousTitre: 'Formules et avantages',
+        // Binaires soumis aux magasins : « Formules et avantages » annoncerait
+        // une offre à acheter dans l'application, ce que les règles des deux
+        // magasins interdisent. L'intitulé décrit alors ce que l'écran fait
+        // réellement.
+        titre: kStoreBuild ? 'Premium' : 'Abonnement',
+        sousTitre: kStoreBuild
+            ? 'Statut de votre compte'
+            : 'Formules et avantages',
         icone: Icons.workspace_premium_rounded,
         onTap: () => Navigator.push(
           context,

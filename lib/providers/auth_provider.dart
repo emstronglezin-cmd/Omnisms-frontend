@@ -4,18 +4,25 @@ import '../models/models.dart';
 import '../services/auth_service.dart';
 import '../services/google_oauth_flow.dart';
 import '../services/otp_service.dart';
+import '../services/payment_service.dart';
+import '../services/push_service.dart';
 import '../services/realtime_service.dart';
 
 class AuthProvider with ChangeNotifier {
   /// Injectables pour les tests (clients HTTP simulés).
-  AuthProvider({AuthService? authService, OtpService? otpService})
-      : _authService = authService ?? AuthService(),
-        _otpService = otpService ?? OtpService() {
+  AuthProvider({
+    AuthService? authService,
+    OtpService? otpService,
+    PaymentService? paymentService,
+  })  : _authService = authService ?? AuthService(),
+        _otpService = otpService ?? OtpService(),
+        _paymentService = paymentService ?? PaymentService() {
     _checkLoginStatus();
   }
 
   final AuthService _authService;
   final OtpService _otpService;
+  final PaymentService _paymentService;
 
   UserModel? _currentUser;
 
@@ -123,11 +130,41 @@ class AuthProvider with ChangeNotifier {
     // le backend. Sans elle, les messages qui lui sont destinés basculent en
     // SMS (routage côté serveur) alors qu'il utilise bien l'application.
     if (_isLoggedIn) {
-      await _startRealtime();
+      await _ouvrirSession();
     }
 
     _isLoading = false;
     notifyListeners();
+  }
+
+  /// Ouvre tout ce qui dépend d'une session authentifiée : le temps réel et
+  /// l'enregistrement du jeton de notification poussée.
+  ///
+  /// Appelé après CHAQUE connexion réussie (inscription, identifiants, Google,
+  /// vérification OTP) et au démarrage quand une session existe déjà. C'est ce
+  /// qui garantit que le jeton FCM atteint le serveur même quand il a été obtenu
+  /// avant la connexion : `POST /api/me/push-token` exige le JWT.
+  Future<void> _ouvrirSession() async {
+    await _startRealtime();
+    _enregistrerJetonPush();
+  }
+
+  /// Demande l'enregistrement du jeton FCM côté serveur, sans jamais bloquer la
+  /// navigation qui suit une connexion.
+  ///
+  /// Trois cas, tous sans effet de bord visible :
+  ///   * aucun jeton obtenu (Firebase non configuré, permission refusée, push
+  ///     pas encore initialisé) : la méthode ne fait rien ;
+  ///   * jeton déjà enregistré : le service le sait et ne renvoie rien ;
+  ///   * envoi en cours : un échec réseau est retenté plus tard par le service,
+  ///     avec un délai progressif.
+  void _enregistrerJetonPush() {
+    PushService.instance.enregistrerJetonApresConnexion().catchError(
+      (Object e) {
+        debugPrint('[AuthProvider] enregistrement du jeton push impossible : $e');
+        return null;
+      },
+    );
   }
 
   /// Ouvre la session Socket.IO avec le JWT OmniSMS déjà stocké.
@@ -187,7 +224,7 @@ class AuthProvider with ChangeNotifier {
         _isLoggedIn = true;
         _isLoading = false;
         notifyListeners();
-        await _startRealtime();
+        await _ouvrirSession();
         return true;
       } else {
         _error = userMessage(result['message'],
@@ -237,7 +274,7 @@ class AuthProvider with ChangeNotifier {
         _isLoggedIn = true;
         _isLoading = false;
         notifyListeners();
-        await _startRealtime();
+        await _ouvrirSession();
         return true;
       } else {
         _error = userMessage(result['message'],
@@ -290,7 +327,7 @@ class AuthProvider with ChangeNotifier {
         _isGoogleSignInInProgress = false;
         notifyListeners();
         // Session temps réel : l'utilisateur devient joignable en interne.
-        await _startRealtime();
+        await _ouvrirSession();
         return true;
       }
 
@@ -408,7 +445,7 @@ class AuthProvider with ChangeNotifier {
         _otpResendCooldown = 0;
         notifyListeners();
 
-        await _startRealtime();
+        await _ouvrirSession();
         return true;
       }
 
@@ -581,6 +618,46 @@ class AuthProvider with ChangeNotifier {
       _isLoading = false;
       notifyListeners();
       return false;
+    }
+  }
+
+  // ── État Premium : le serveur est la seule source de vérité ──────────────
+  /// Publie un état Premium déjà lu sur le serveur, sans appel réseau.
+  ///
+  /// Utilisé par les écrans qui viennent d'interroger
+  /// `GET /api/payment/user-status` : le badge des Paramètres et tout écran
+  /// qui dépend de l'état Premium voient alors la même valeur, au lieu de
+  /// conserver chacun leur copie locale.
+  ///
+  /// Aucune notification si l'état est inchangé (pas de reconstruction
+  /// d'écran inutile).
+  void appliquerStatutPremium({required bool premium, required bool abonne}) {
+    final user = _currentUser;
+    if (user == null) return;
+    if (user.premium == premium && user.isSubscribed == abonne) return;
+    _currentUser = user.copyWith(premium: premium, isSubscribed: abonne);
+    notifyListeners();
+  }
+
+  /// Relit l'état Premium depuis le backend et le publie.
+  ///
+  /// Le profil renvoyé par `/api/auth/me` peut être antérieur à un paiement :
+  /// ce rafraîchissement évite qu'un badge reste faux après un abonnement.
+  ///
+  /// Ne lève jamais et ne bloque jamais l'écran appelant : un échec réseau
+  /// laisse simplement l'état précédent en place.
+  Future<void> rafraichirStatutPremium() async {
+    final user = _currentUser;
+    if (user == null || user.id.isEmpty) return;
+    try {
+      final resultat = await _paymentService.getUserPremiumStatus(user.id);
+      if (resultat['success'] != true) return;
+      appliquerStatutPremium(
+        premium: resultat['premium'] == true,
+        abonne: resultat['isSubscribed'] == true,
+      );
+    } catch (e) {
+      debugPrint('[AuthProvider] statut Premium non rafraîchi : $e');
     }
   }
 

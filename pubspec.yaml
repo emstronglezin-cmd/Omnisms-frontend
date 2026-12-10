@@ -1,7 +1,7 @@
 name: omnisms
 description: OmniSMS - Application de messagerie SMS complète
 publish_to: 'none'
-version: 3.0.0+3
+version: 3.0.0+4
 
 # Version de référence du projet : Flutter 3.47.7 (canal stable) / Dart 3.13.5.
 # Toute la branche 3.47.x convient ; les versions antérieures ne sont plus
