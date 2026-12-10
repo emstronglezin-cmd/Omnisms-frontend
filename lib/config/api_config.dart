@@ -333,4 +333,24 @@ class ApiConfig {
   static const Duration connectionTimeout = Duration(seconds: 60);
   // Premier appel après inactivité (wakeup)
   static const Duration wakeupTimeout = Duration(seconds: 70);
+
+  /// Route de santé du backend, sans authentification.
+  ///
+  /// Vérifiée en ligne à la date de ce changement : `GET {baseUrl}/health`
+  /// répond 200 avec un corps JSON (`status`, `uptime`, `checks`). La racine
+  /// répond aussi, mais `/health` est la route prévue pour cet usage et ne
+  /// dépend d'aucun jeton.
+  static const String healthEndpoint = '/health';
+
+  /// Délai d'une sonde de disponibilité du backend (écran de démarrage).
+  ///
+  /// Render, en offre gratuite, met 10 à 30 secondes à réveiller un conteneur
+  /// endormi. Une sonde doit donc laisser ce temps-là, sans pour autant
+  /// immobiliser le démarrage pendant une minute : 35 secondes, soit la fenêtre
+  /// de réveil annoncée plus la marge de négociation TLS.
+  ///
+  /// Une sonde en échec est relancée (voir `BackendHealthService.sonderAvecRelances`) :
+  /// deux tentatives couvrent 70 secondes, exactement la fenêtre de
+  /// [wakeupTimeout] déjà appliquée aux appels critiques.
+  static const Duration backendProbeTimeout = Duration(seconds: 35);
 }
