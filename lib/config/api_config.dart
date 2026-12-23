@@ -114,11 +114,11 @@ class ApiConfig {
   /// politique de confidentialité accessible depuis l'application (règle
   /// 5.1.1) et depuis App Store Connect.
   ///
-  /// Volontairement VIDE : aucune URL n'est inventée. Tant que la valeur est
-  /// vide, l'entrée correspondante n'est PAS affichée dans les Paramètres —
-  /// ainsi aucune fonction annoncée n'est cassée. Renseignez l'adresse
-  /// (en `https://`) et l'entrée apparaîtra automatiquement.
-  static const String privacyPolicyUrl = '';
+  /// Page statique `public/privacy-policy.html`, servie par le projet Vercel
+  /// `omnisms-frontend` sur la route `/privacy-policy` (voir `vercel.json`).
+  /// Elle n'est en ligne qu'après un déploiement en production.
+  static const String privacyPolicyUrl =
+      'https://omnisms-frontend-drab.vercel.app/privacy-policy';
 
   /// Vrai si une politique de confidentialité est publiée.
   static bool get hasPrivacyPolicy =>

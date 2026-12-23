@@ -63,7 +63,7 @@ test('les tiers réels sont mentionnés', () => {
   const el = fakeEl();
   privacy.render(el, 'fr');
   const html = el.innerHTML;
-  for (const tiers of ['Google', 'Infobip', 'Firebase', 'Render']) {
+  for (const tiers of ['Google', 'SMS Gateway', 'Groq', 'Firebase', 'Render']) {
     assert.ok(html.includes(tiers), `tiers absent : ${tiers}`);
   }
 });
@@ -101,4 +101,33 @@ test('contenu structuré par blocs connus', () => {
     assert.ok(s.title && s.blocks.length > 0);
     s.blocks.forEach((b) => assert.ok(types.has(b.type), `type ${b.type}`));
   });
+});
+
+/* ── Page autonome /privacy-policy ────────────────────────────────────── */
+const fs = require('node:fs');
+const path = require('node:path');
+const { genererPage } = require('../../tool/generate_privacy_page.js');
+const lire = (f) => fs.readFileSync(path.join(__dirname, '..', '..', f), 'utf8');
+
+test('privacy-policy.html est à jour avec privacy.js', () => {
+  assert.equal(lire('public/privacy-policy.html'), genererPage());
+});
+
+test('privacy-policy.html est lisible sans JavaScript ni connexion', () => {
+  const html = lire('public/privacy-policy.html');
+  assert.doesNotMatch(html, /<script/i);
+  assert.match(html, /name="viewport"/);
+  assert.match(html, /Politique de confidentialité/);
+});
+
+test('Vercel sert /privacy-policy avant la réécriture de la PWA', () => {
+  const sources = JSON.parse(lire('vercel.json')).rewrites.map((r) => r.source);
+  assert.ok(sources.indexOf('/privacy-policy') >= 0);
+  assert.ok(sources.indexOf('/privacy-policy') < sources.indexOf('/(.*)'));
+});
+
+test('les liens de la PWA ouvrent /privacy-policy dans un nouvel onglet', () => {
+  const lien = /href="\/privacy-policy" target="_blank"/g;
+  assert.equal((lire('public/index.html').match(lien) || []).length, 2);
+  assert.equal((lire('public/app.js').match(lien) || []).length, 1);
 });

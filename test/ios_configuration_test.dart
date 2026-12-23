@@ -345,16 +345,14 @@ void main() {
       expect(ApiConfig.privacyPolicyUrl, anyOf(isEmpty, startsWith('https://')));
     });
 
-    test("l'entree des parametres n'apparait que si elle est configuree", () {
-      // Rien n'est affiché tant que l'URL n'est pas fournie : aucune fonction
-      // annoncée ne doit être cassée.
+    test("l'entree des parametres ouvre la page publique", () {
       final parametres = _read('lib/screens/settings/settings_screen.dart');
-      expect(parametres.contains('if (ApiConfig.hasPrivacyPolicy)'), isTrue);
       expect(
-        ApiConfig.hasPrivacyPolicy,
-        isFalse,
-        reason: 'À renseigner avant soumission : ApiConfig.privacyPolicyUrl.',
+        parametres.contains('ouvrirPolitiqueConfidentialite(context)'),
+        isTrue,
       );
+      expect(ApiConfig.hasPrivacyPolicy, isTrue);
+      expect(ApiConfig.privacyPolicyUrl, endsWith('/privacy-policy'));
     });
   });
 

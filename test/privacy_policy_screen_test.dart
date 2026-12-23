@@ -24,7 +24,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Politique de confidentialité'), findsWidgets);
-      expect(find.text('Dernière mise à jour : 23 octobre 2026'),
+      expect(find.text('Dernière mise à jour : 23 décembre 2026'),
           findsOneWidget);
 
       // La liste est construite paresseusement : on fait défiler jusqu'à
@@ -118,7 +118,7 @@ void main() {
 
     test('les tiers réels sont listés', () {
       final text = flatten();
-      for (final tier in const ['Google', 'Infobip', 'Firebase', 'Render']) {
+      for (final tier in const ['Google', 'SMS Gateway', 'Groq', 'Firebase', 'Render']) {
         expect(text, contains(tier), reason: 'tiers $tier');
       }
     });

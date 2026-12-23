@@ -8,6 +8,7 @@ import '../../services/otp_service.dart';
 import '../dashboard_screen.dart';
 import '../../widgets/auth/google_sign_in_button.dart';
 import 'otp_verification_screen.dart';
+import '../../utils/legal_links.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -471,8 +472,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
                         // ── Pages légales ──────────────────────────
                         TextButton(
-                          onPressed: () =>
-                              Navigator.of(context).pushNamed('/privacy'),
+                          onPressed: () => ouvrirPolitiqueConfidentialite(context),
                           child: Text(
                             'Politique de confidentialité',
                             style: OmniTypo.secondaire.copyWith(

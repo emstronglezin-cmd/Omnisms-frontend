@@ -2573,7 +2573,9 @@ function renderSettings() {
 
     <div class="settings-section">
       <h4>Abonnement</h4>
-      <div class="subscribe-banner" onclick="handleSubscription()" id="subscribe-banner">
+      <div class="subscribe-banner" onclick="openSubscriptionPage()" id="subscribe-banner"
+           role="button" tabindex="0" aria-label="Voir l'abonnement Premium"
+           onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();openSubscriptionPage();}">
         <div class="subscribe-banner-icon">${omniIcon('workspace_premium')}</div>
         <div class="subscribe-banner-text">
           <div class="subscribe-banner-title">Passer \u00e0 Premium</div>
@@ -2594,9 +2596,9 @@ function renderSettings() {
     </div>
     <div class="settings-section">
       <h4>Informations légales</h4>
-      <button class="btn-ghost" style="width:100%;justify-content:flex-start;gap:10px" onclick="openPrivacy()">
+      <a class="btn-ghost" style="width:100%;justify-content:flex-start;gap:10px;text-decoration:none" href="/privacy-policy" target="_blank" rel="noopener">
         ${omniIcon('lock')} Politique de confidentialité
-      </button>
+      </a>
       <button class="btn-ghost" style="width:100%;justify-content:flex-start;gap:10px;margin-top:8px" onclick="openTerms()">
         ${omniIcon('description')} Conditions générales d'utilisation
       </button>
@@ -2753,9 +2755,24 @@ async function loadPremiumStatus(userId) {
           <div class="subscribe-banner-title">Abonnement Premium</div>
           <div class="subscribe-banner-sub" style="color:var(--accent)">ACTIF</div>
         </div>`;
-      banner.style.cursor = 'default';
+      banner.dataset.actif = '1';
     }
   }
+}
+
+// ─── PRÉSENTATION DE L'ABONNEMENT ────────────────────────────────────────────
+// Affichée depuis la section « Abonnement » du profil, dans la modale Premium
+// existante. Le paiement reste entièrement assuré par handleSubscription().
+function openSubscriptionPage() {
+  const body = document.getElementById('modal-payment-body');
+  if (!body) return;
+  const actif = !!(State.user?.isSubscribed || State.user?.premium
+    || document.getElementById('subscribe-banner')?.dataset.actif);
+  body.innerHTML = `
+    <p><strong>Statut de votre compte :</strong> ${actif ? 'Premium actif' : 'Compte gratuit'}</p>
+    <p style="margin:10px 0 16px;color:var(--text-secondary)">OmniSMS Premium : SMS illimités, vocaux, transcriptions.</p>
+    ${actif ? '' : `<button class="btn-primary" style="width:100%" onclick="closeModal('modal-payment');handleSubscription()">S'abonner</button>`}`;
+  openModal('modal-payment');
 }
 
 async function handleSubscription() {

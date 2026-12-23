@@ -8,14 +8,13 @@ import '../../config/build_flags.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import '../../providers/auth_provider.dart';
 import '../auth/profile_screen.dart';
-import '../organizations/organizations_screen.dart';
-import '../../l10n/organization_strings.dart';
 import 'notifications_settings_screen.dart';
 import 'theme_settings_screen.dart';
 import 'statistics_screen.dart';
 import '../../screens/subscription_screen.dart';
 import '../../widgets/common/avatar_image.dart';
 import '../../utils/app_version.dart';
+import '../../utils/legal_links.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -140,16 +139,6 @@ class SettingsScreen extends StatelessWidget {
           ),
           
           ListTile(
-            leading: const Icon(Icons.business_outlined),
-            title: Text(OrganizationStrings(View.of(context).platformDispatcher.locale).title),
-            subtitle: Text(OrganizationStrings(View.of(context).platformDispatcher.locale).subtitle),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const OrganizationsScreen()),
-            ),
-          ),
-
-          ListTile(
             leading: const Icon(Icons.notifications_outlined),
             title: const Text('Notifications'),
             subtitle: const Text('Gérer les notifications'),
@@ -206,15 +195,16 @@ class SettingsScreen extends StatelessWidget {
           ),
           
           // ── Informations légales ───────────────────────────
-          // Page intégrée à l'application : disponible immédiatement, sans
-          // dépendre d'une URL externe encore non renseignée.
+          // La politique de confidentialité est une page web publique, ouverte
+          // dans le navigateur externe.
           ListTile(
             leading: const Icon(Icons.privacy_tip_outlined),
             title: const Text('Politique de confidentialité'),
             subtitle: const Text(
               'Données traitées, finalités, destinataires et vos droits',
             ),
-            onTap: () => Navigator.of(context).pushNamed('/privacy'),
+            trailing: const Icon(Icons.open_in_new),
+            onTap: () => ouvrirPolitiqueConfidentialite(context),
           ),
 
           // Même principe que la confidentialité : la page est intégrée à
@@ -227,26 +217,6 @@ class SettingsScreen extends StatelessWidget {
             ),
             onTap: () => Navigator.of(context).pushNamed('/terms'),
           ),
-
-          // ── Version web publiée ─────────────────────────────
-          // Affichée uniquement si ApiConfig.privacyPolicyUrl est renseigné :
-          // mieux vaut aucune entrée qu'une entrée qui n'ouvre rien.
-          // (Utile pour la revue App Store, qui exige une URL publique.)
-          if (ApiConfig.hasPrivacyPolicy)
-            ListTile(
-              leading: const Icon(Icons.open_in_new),
-              title: const Text('Politique de confidentialité (en ligne)'),
-              subtitle: const Text(
-                'Ouvrir la version publiée dans le navigateur',
-              ),
-              trailing: const Icon(Icons.open_in_new),
-              onTap: () async {
-                final uri = Uri.parse(ApiConfig.privacyPolicyUrl);
-                if (await canLaunchUrl(uri)) {
-                  await launchUrl(uri, mode: LaunchMode.externalApplication);
-                }
-              },
-            ),
 
           const Divider(),
 

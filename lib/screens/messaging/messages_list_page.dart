@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:provider/provider.dart';
 
+import '../../l10n/organization_strings.dart';
 import '../../models/models.dart';
 import '../../providers/messaging_provider.dart';
 import '../../services/presence_service.dart';
@@ -11,6 +12,7 @@ import '../../theme/omni_motion.dart';
 import '../../theme/omni_responsive.dart';
 import '../../widgets/common/liquid_glass.dart';
 import '../../widgets/common/avatar_image.dart';
+import '../organizations/organizations_screen.dart';
 import 'conversation_screen.dart';
 
 /// ⚠️ Écran mobile (APK / IPA). La PWA conserve sa propre interface.
@@ -331,6 +333,8 @@ class _EnTete extends StatelessWidget {
             ],
           ),
           const SizedBox(height: OmniEspace.m),
+          const _BoutonOrganisation(),
+          const SizedBox(height: OmniEspace.m),
           // ── Recherche ──
           ValueListenableBuilder<TextEditingValue>(
             valueListenable: controller,
@@ -381,6 +385,40 @@ class _EnTete extends StatelessWidget {
             },
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ─── Accès aux organisations ───────────────────────────────────────────────
+/// Unique point d'entrée de la fonctionnalité Organisation : il ouvre l'écran
+/// existant, qui conserve sa logique, ses données et ses permissions.
+class _BoutonOrganisation extends StatelessWidget {
+  const _BoutonOrganisation();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = OmniCouleurs.of(context);
+    final textes = OrganizationStrings(
+      View.of(context).platformDispatcher.locale,
+    );
+
+    return SizedBox(
+      width: double.infinity,
+      child: FilledButton.icon(
+        key: const Key('accueil-organisations'),
+        onPressed: () => Navigator.push(
+          context,
+          OmniRoute<void>(builder: (_) => const OrganizationsScreen()),
+        ),
+        style: FilledButton.styleFrom(
+          backgroundColor: c.accent,
+          foregroundColor: c.surAccent,
+          minimumSize: const Size.fromHeight(48),
+          shape: const RoundedRectangleBorder(borderRadius: OmniRayon.champ),
+        ),
+        icon: const Icon(Icons.business_rounded, size: 20),
+        label: Text(textes.title, overflow: TextOverflow.ellipsis),
       ),
     );
   }
