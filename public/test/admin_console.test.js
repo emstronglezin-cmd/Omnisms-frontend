@@ -279,3 +279,39 @@ test('POST /api/console-proxy signale un backend non configuré (503 explicite)'
   assert.equal(res.statusCode, 503);
   assert.equal(res.corps.code, 'BACKEND_NOT_CONFIGURED');
 });
+
+/* ── Configuration Vercel ─────────────────────────────────────────────── */
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+test('le repli SPA de Vercel n’avale ni /api ni la console', () => {
+  const config = JSON.parse(
+    fs.readFileSync(path.join(__dirname, '..', '..', 'vercel.json'), 'utf8'),
+  );
+  const repli = config.rewrites[config.rewrites.length - 1].source;
+  // Le repli contient une anticipation négative sur `api/` et `admin/`.
+  assert.ok(repli.includes('api/'), 'le repli ne protège pas /api/');
+  assert.ok(repli.includes('admin/'), 'le repli ne protège pas /admin/');
+  assert.ok(repli.startsWith('/((?!'), 'le repli doit exclure explicitement ces préfixes');
+
+  // La console est bien servie sur sa propre route, avant le repli.
+  const sources = config.rewrites.map((r) => r.source);
+  assert.ok(sources.indexOf('/admin') >= 0);
+  assert.ok(sources.indexOf('/admin') < sources.length - 1);
+});
+
+test('la console a une CSP stricte, distincte de celle du site public', () => {
+  const config = JSON.parse(
+    fs.readFileSync(path.join(__dirname, '..', '..', 'vercel.json'), 'utf8'),
+  );
+  const bloc = config.headers.find((h) => h.source === '/admin/(.*)');
+  assert.ok(bloc, 'bloc d’en-têtes /admin/(.*) absent');
+  const csp = bloc.headers.find((h) => h.key === 'Content-Security-Policy').value;
+  assert.match(csp, /default-src 'none'/);
+  assert.match(csp, /frame-ancestors 'none'/);
+  // Aucune script inline autorisé sur la console.
+  assert.ok(!csp.includes("script-src 'self' 'unsafe-inline'"));
+  const robots = bloc.headers.find((h) => h.key === 'X-Robots-Tag').value;
+  assert.match(robots, /noindex/);
+});

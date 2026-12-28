@@ -121,9 +121,16 @@ test('privacy-policy.html est lisible sans JavaScript ni connexion', () => {
 });
 
 test('Vercel sert /privacy-policy avant la réécriture de la PWA', () => {
-  const sources = JSON.parse(lire('vercel.json')).rewrites.map((r) => r.source);
+  const rewrites = JSON.parse(lire('vercel.json')).rewrites;
+  const sources = rewrites.map((r) => r.source);
   assert.ok(sources.indexOf('/privacy-policy') >= 0);
-  assert.ok(sources.indexOf('/privacy-policy') < sources.indexOf('/(.*)'));
+
+  // Le repli SPA est la dernière règle ; depuis l'ajout de la console, il exclut
+  // /api/ et /admin/ pour ne pas avaler les fonctions ni la page d'administration.
+  const repli = sources[sources.length - 1];
+  assert.notEqual(repli, '/privacy-policy');
+  assert.ok(repli.includes('api/') && repli.includes('admin/'));
+  assert.ok(sources.indexOf('/privacy-policy') < sources.length - 1);
 });
 
 test('les liens de la PWA ouvrent /privacy-policy dans un nouvel onglet', () => {
