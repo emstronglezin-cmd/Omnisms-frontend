@@ -284,3 +284,5 @@ tbody tr:hover { background: rgba(79, 140, 255, 0.06); }
   padding: 6px 8px;
   max-width: 100%;
 }
+
+.pied-version { opacity: 0.55; font-size: 11px; }

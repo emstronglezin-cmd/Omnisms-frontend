@@ -24,6 +24,15 @@ const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
 const CLE_STORAGE = 'omnisms_console_key';
 
+// Affiché en pied de page : permet de vérifier d'un coup d'œil que le
+// navigateur exécute bien la dernière version (et pas une copie en cache).
+const VERSION_CONSOLE = '2026-12-23.2';
+
+/** Retire espaces et caractères invisibles ajoutés par les claviers mobiles. */
+function nettoyerMotDePasse(valeur) {
+  return String(valeur || '').replace(/[\s\u00A0\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u3000\uFEFF]/g, '');
+}
+
 const etat = {
   authentifie: false,
   backendConfigure: false,
@@ -210,9 +219,11 @@ $('#formulaire-connexion').addEventListener('submit', async (e) => {
   e.preventDefault();
   const bouton = $('#bouton-connexion');
   const erreur = $('#erreur-connexion');
-  const motDePasse = $('#champ-mot-de-passe').value;
+  const motDePasse = nettoyerMotDePasse($('#champ-mot-de-passe').value);
   erreur.hidden = true;
   bouton.disabled = true;
+  const libelle = bouton.textContent;
+  bouton.textContent = 'Connexion…';
   try {
     const r = await appelApi('/api/console-login', { method: 'POST', body: { password: motDePasse } });
     if (r.success) {
@@ -221,14 +232,17 @@ $('#formulaire-connexion').addEventListener('submit', async (e) => {
       basculerConnexion(true);
       await verifierSession();
     } else {
-      erreur.textContent = r.message || 'Connexion impossible.';
+      const code = r.code ? ` [${r.code}]` : '';
+      erreur.textContent = `${r.message || 'Connexion impossible.'}${code}`;
       erreur.hidden = false;
     }
-  } catch {
-    erreur.textContent = 'Réseau indisponible.';
+  } catch (echec) {
+    const detail = echec && echec.message ? echec.message : 'inconnu';
+    erreur.textContent = `Réseau indisponible (${detail}). Vérifiez la connexion puis réessayez.`;
     erreur.hidden = false;
   } finally {
     bouton.disabled = false;
+    bouton.textContent = libelle;
   }
 });
 
@@ -632,3 +646,8 @@ setInterval(async () => {
   const r = await appelApi('/api/console-session').catch(() => null);
   if (r && r.data && !r.data.authenticated) basculerConnexion(false);
 }, 120000);
+
+
+/* Marqueur de version : si ce texte n'apparaît pas en pied de page, le
+   navigateur exécute une ancienne copie et il faut forcer le rechargement. */
+if ($('#pied-version')) $('#pied-version').textContent = `v${VERSION_CONSOLE}`;

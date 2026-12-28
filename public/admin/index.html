@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow, noarchive">
   <meta name="referrer" content="no-referrer">
   <title>OmniSMS · Administration</title>
-  <link rel="stylesheet" href="/admin/style.css">
+  <link rel="stylesheet" href="/admin/style.css?v=2026-12-23.2">
 </head>
 <body>
   <!-- Connexion ------------------------------------------------------------ -->
@@ -22,7 +22,7 @@
       <label for="champ-mot-de-passe">Mot de passe administrateur</label>
       <input id="champ-mot-de-passe" name="password" type="password"
              autocomplete="current-password" required minlength="12"
-             spellcheck="false" autocapitalize="off">
+             spellcheck="false" autocapitalize="none" autocorrect="off">
       <p id="erreur-connexion" class="erreur" role="alert" hidden></p>
 
       <button id="bouton-connexion" type="submit" class="bouton-principal">Se connecter</button>
@@ -204,9 +204,10 @@
     <footer class="pied">
       <span>OmniSMS · console d'administration</span>
       <span id="pied-session" class="pied-session"></span>
+      <span id="pied-version" class="pied-version"></span>
     </footer>
   </section>
 
-  <script src="/admin/app.js"></script>
+  <script src="/admin/app.js?v=2026-12-23.2"></script>
 </body>
 </html>

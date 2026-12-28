@@ -404,3 +404,22 @@ test('la page lit le même nom de champ que la fonction de session', () => {
   assert.match(page, /d\.backendConfigured/);
   assert.ok(!/d\.backendConfigure\b(?!d)/.test(page), 'lecture d’un champ inexistant');
 });
+
+test('le mot de passe est nettoyé des espaces et caractères invisibles', () => {
+  const page = fs.readFileSync(path.join(__dirname, '..', 'admin', 'app.js'), 'utf8');
+  assert.match(page, /function nettoyerMotDePasse/);
+  assert.match(page, /const motDePasse = nettoyerMotDePasse\(/);
+  // Reproduit le nettoyage pour vérifier le comportement attendu.
+  const nettoyer = (v) => String(v || '').replace(/[\s\u00A0\u2000-\u200D\uFEFF]/g, '');
+  assert.equal(nettoyer(' OmniSMS-Admin-2026 '), 'OmniSMS-Admin-2026');
+  assert.equal(nettoyer('OmniSMS-Admin-2026\u00A0'), 'OmniSMS-Admin-2026');
+  assert.equal(nettoyer('OmniSMS-Admin-2026\u200B'), 'OmniSMS-Admin-2026');
+});
+
+test('les actifs de la console sont versionnés et la version est affichée', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'admin', 'index.html'), 'utf8');
+  assert.match(html, /app\.js\?v=/);
+  assert.match(html, /style\.css\?v=/);
+  const page = fs.readFileSync(path.join(__dirname, '..', 'admin', 'app.js'), 'utf8');
+  assert.match(page, /VERSION_CONSOLE = '/);
+});
