@@ -26,7 +26,7 @@ const CLE_STORAGE = 'omnisms_console_key';
 
 // Affiché en pied de page : permet de vérifier d'un coup d'œil que le
 // navigateur exécute bien la dernière version (et pas une copie en cache).
-const VERSION_CONSOLE = '2026-12-23.2';
+const VERSION_CONSOLE = '2026-12-23.3';
 
 /** Retire espaces et caractères invisibles ajoutés par les claviers mobiles. */
 function nettoyerMotDePasse(valeur) {
@@ -39,6 +39,23 @@ const etat = {
   section: 'vue',
   curseurUtilisateurs: null,
 };
+
+/**
+ * Journal technique affiché sur l'écran de connexion. Il existe pour un cas
+ * précis : un navigateur où « rien ne se passe » et où l'on ne peut pas ouvrir
+ * la console de développement. Chaque étape y laisse une ligne datée.
+ */
+const lignesJournal = [];
+function journal(texte) {
+  const heure = new Date().toLocaleTimeString('fr-FR');
+  lignesJournal.push(`${heure} · ${texte}`);
+  while (lignesJournal.length > 8) lignesJournal.shift();
+  const zone = $('#journal-connexion');
+  if (zone) {
+    zone.textContent = lignesJournal.join('\n');
+    zone.hidden = false;
+  }
+}
 
 function lireCle() {
   try {
@@ -60,16 +77,32 @@ function ecrireCle(valeur) {
 /* ── Appels ───────────────────────────────────────────────────────────── */
 
 async function appelApi(chemin, options = {}) {
-  const reponse = await fetch(chemin, {
-    method: options.method || 'GET',
-    credentials: 'same-origin',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Admin-Request': '1',
-      'X-Console-Key': lireCle(),
-    },
-    body: options.body ? JSON.stringify(options.body) : undefined,
-  });
+  const minuteur = new AbortController();
+  const delai = setTimeout(() => minuteur.abort(), 20000);
+  let reponse;
+  try {
+    reponse = await fetch(chemin, {
+      method: options.method || 'GET',
+      credentials: 'same-origin',
+      signal: minuteur.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Admin-Request': '1',
+        'X-Console-Key': lireCle(),
+      },
+      body: options.body ? JSON.stringify(options.body) : undefined,
+    });
+  } catch (echec) {
+    clearTimeout(delai);
+    if (echec && echec.name === 'AbortError') {
+      journal(`délai dépassé sur ${chemin} (20 s)`);
+      throw new Error('le serveur n’a pas répondu en 20 secondes');
+    }
+    journal(`requête bloquée sur ${chemin} : ${echec && echec.message}`);
+    throw echec;
+  }
+  clearTimeout(delai);
+  journal(`${chemin} → HTTP ${reponse.status}`);
   let donnees = {};
   try {
     donnees = await reponse.json();
@@ -215,12 +248,19 @@ function majBadgeBackend() {
   }
 }
 
+$('#bouton-connexion').addEventListener('click', () => journal('clic sur « Se connecter »'));
+
 $('#formulaire-connexion').addEventListener('submit', async (e) => {
   e.preventDefault();
   const bouton = $('#bouton-connexion');
   const erreur = $('#erreur-connexion');
   const motDePasse = nettoyerMotDePasse($('#champ-mot-de-passe').value);
-  erreur.hidden = true;
+  journal(`envoi du mot de passe (${motDePasse.length} caractères)`);
+  if (!motDePasse) {
+    erreur.textContent = 'Saisissez le mot de passe.';
+    erreur.hidden = false;
+    return;
+  }
   bouton.disabled = true;
   const libelle = bouton.textContent;
   bouton.textContent = 'Connexion…';
@@ -229,16 +269,19 @@ $('#formulaire-connexion').addEventListener('submit', async (e) => {
     if (r.success) {
       $('#champ-mot-de-passe').value = '';
       if (r.data && r.data.consoleKey) ecrireCle(r.data.consoleKey);
+      journal('mot de passe accepté, ouverture de la console');
       basculerConnexion(true);
       await verifierSession();
     } else {
       const code = r.code ? ` [${r.code}]` : '';
+      journal(`refusé : ${r.code || 'sans code'}`);
       erreur.textContent = `${r.message || 'Connexion impossible.'}${code}`;
       erreur.hidden = false;
     }
   } catch (echec) {
     const detail = echec && echec.message ? echec.message : 'inconnu';
-    erreur.textContent = `Réseau indisponible (${detail}). Vérifiez la connexion puis réessayez.`;
+    journal(`échec : ${detail}`);
+    erreur.textContent = `Connexion impossible : ${detail}.`;
     erreur.hidden = false;
   } finally {
     bouton.disabled = false;
@@ -648,6 +691,13 @@ setInterval(async () => {
 }, 120000);
 
 
+window.addEventListener('error', (e) => journal(`erreur page : ${e.message || 'inconnue'}`));
+window.addEventListener('unhandledrejection', (e) => {
+  const motif = e && e.reason && e.reason.message ? e.reason.message : 'inconnu';
+  journal(`promesse rejetée : ${motif}`);
+});
+
 /* Marqueur de version : si ce texte n'apparaît pas en pied de page, le
    navigateur exécute une ancienne copie et il faut forcer le rechargement. */
 if ($('#pied-version')) $('#pied-version').textContent = `v${VERSION_CONSOLE}`;
+journal(`page chargée v${VERSION_CONSOLE}`);
