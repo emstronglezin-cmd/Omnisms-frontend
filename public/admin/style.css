@@ -302,3 +302,4 @@ tbody tr:hover { background: rgba(79, 140, 255, 0.06); }
   max-height: 150px;
   overflow-y: auto;
 }
+.version-connexion { margin-top: 14px; font-size: 11px; opacity: 0.5; }

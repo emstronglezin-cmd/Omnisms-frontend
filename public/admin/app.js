@@ -26,7 +26,7 @@ const CLE_STORAGE = 'omnisms_console_key';
 
 // Affiché en pied de page : permet de vérifier d'un coup d'œil que le
 // navigateur exécute bien la dernière version (et pas une copie en cache).
-const VERSION_CONSOLE = '2026-12-23.3';
+const VERSION_CONSOLE = '2026-12-23.4';
 
 /** Retire espaces et caractères invisibles ajoutés par les claviers mobiles. */
 function nettoyerMotDePasse(valeur) {
@@ -700,4 +700,5 @@ window.addEventListener('unhandledrejection', (e) => {
 /* Marqueur de version : si ce texte n'apparaît pas en pied de page, le
    navigateur exécute une ancienne copie et il faut forcer le rechargement. */
 if ($('#pied-version')) $('#pied-version').textContent = `v${VERSION_CONSOLE}`;
+if ($('#version-connexion')) $('#version-connexion').textContent = `v${VERSION_CONSOLE}`;
 journal(`page chargée v${VERSION_CONSOLE}`);
