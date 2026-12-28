@@ -1,6 +1,6 @@
 // OmniSMS Service Worker - PWA Native
 // IMPORTANT : mettre à jour CACHE_VERSION à chaque déploiement pour invalider l'ancien cache
-const CACHE_VERSION = 'v5.5.0-abonnement-politique';
+const CACHE_VERSION = 'v5.6.0-maintenance-securite';
 const CACHE_NAME = `omnisms-${CACHE_VERSION}`;
 const STATIC_ASSETS = [
   '/',
@@ -10,6 +10,7 @@ const STATIC_ASSETS = [
   '/manifest.json',
   '/otp.js',
   '/privacy.js',
+  '/maintenance.js',
   '/terms.js',
   '/icons/Icon-192.png',
   '/icons/Icon-512.png'

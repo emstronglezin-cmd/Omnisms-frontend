@@ -347,6 +347,18 @@ class ApiConfig {
   /// dépend d'aucun jeton.
   static const String healthEndpoint = '/health';
 
+  /// État public du service (maintenance, annonce en cours).
+  ///
+  /// Contrat : `GET /api/status` → `{ maintenance: { enabled, message,
+  /// startsAt, endsAt, blockedSurfaces }, announcement: {...}, minVersions }`.
+  /// Voir `docs/PROMPT_BACKEND_ADMIN_MAINTENANCE.md`.
+  ///
+  /// ⚠️ Tant que le backend n'expose pas cette route, elle répond 404 : le
+  /// client traite TOUTE erreur comme « service normal » (échec ouvert) et
+  /// l'application s'ouvre normalement. Aucune livraison du frontend n'est
+  /// nécessaire le jour où la route apparaît.
+  static const String statusEndpoint = '/api/status';
+
   /// Délai d'une sonde de disponibilité du backend (écran de démarrage).
   ///
   /// Render, en offre gratuite, met 10 à 30 secondes à réveiller un conteneur

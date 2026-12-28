@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'widgets/common/app_error_widget.dart';
+import 'widgets/common/maintenance_gate.dart';
 
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -168,20 +169,27 @@ class OmniSMSApp extends StatelessWidget {
           // première frame ("No Directionality widget found") : l'app
           // n'affichait qu'un écran d'erreur au démarrage, sur mobile.
           builder: (context, child) {
-            return InAppNotificationWrapper(
-              // Le tap ouvre RÉELLEMENT la conversation visée (avant : un
-              // simple debugPrint, l'utilisateur restait sur l'accueil).
-              onTap: (conversationId) {
-                NotificationNavigation.instance
-                    .ouvrir(conversationId)
-                    .catchError((Object e) {
-                      debugPrint('[NOTIFICATION] navigation impossible : $e');
-                    });
-              },
-              // Fond aurore posé derrière TOUTE la navigation : chaque écran
-              // hérite de la profondeur sans avoir à la demander. En Classique
-              // ce décor peint simplement le fond uni d'origine.
-              child: OmniFondAurore(child: child ?? const SizedBox.shrink()),
+            // Maintenance : enveloppe TOUTE l'application (tous les écrans, y
+            // compris les routes nommées). La vérification se fait en
+            // parallèle du démarrage et n'empêche jamais l'affichage : seul un
+            // refus explicite du serveur (`GET /api/status`) remplace
+            // l'application par l'écran d'information.
+            return MaintenanceGate(
+              child: InAppNotificationWrapper(
+                // Le tap ouvre RÉELLEMENT la conversation visée (avant : un
+                // simple debugPrint, l'utilisateur restait sur l'accueil).
+                onTap: (conversationId) {
+                  NotificationNavigation.instance
+                      .ouvrir(conversationId)
+                      .catchError((Object e) {
+                        debugPrint('[NOTIFICATION] navigation impossible : $e');
+                      });
+                },
+                // Fond aurore posé derrière TOUTE la navigation : chaque écran
+                // hérite de la profondeur sans avoir à la demander. En Classique
+                // ce décor peint simplement le fond uni d'origine.
+                child: OmniFondAurore(child: child ?? const SizedBox.shrink()),
+              ),
             );
           },
           // Routes web publiques `/privacy` et `/terms` : quand l'application

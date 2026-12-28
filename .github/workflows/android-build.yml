@@ -64,6 +64,11 @@ jobs:
         # explicitement, ce qui fonctionne sur toutes les versions.
         run: node --test public/test/*.test.js
 
+      - name: Tests de la console d'administration
+        # Fonctions serverless : mot de passe scrypt, session signée, anti-CSRF,
+        # liste blanche des chemins relayés. Aucun réseau, aucun déploiement.
+        run: node --test admin/test/fonctions.test.js
+
       - name: Compiler les APK de publication
         # --split-per-abi : une APK par architecture, nettement plus légère
         # qu'une APK universelle. Sans magasin de clés, Gradle retombe sur la

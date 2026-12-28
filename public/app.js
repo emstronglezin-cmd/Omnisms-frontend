@@ -3131,6 +3131,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   }
 
+  // État de service : la page publique /api/status du backend peut demander la
+  // maintenance. Le contenu et la décision viennent du serveur ; en cas d'échec
+  // réseau ou de route absente (404), la PWA s'ouvre normalement : l'incident
+  // d'une route d'état ne doit jamais bloquer le service.
+  if (window.OmniSmsMaintenance) {
+    const enMaintenance = await window.OmniSmsMaintenance.verifierAuDemarrage();
+    if (enMaintenance) return;
+  }
+
   // Retour OAuth Google (?code=… / ?authorized=1 / ?error=…) : traité avant le
   // routage classique. Retourne false si l'URL ne contient rien de Google.
   if (await handleGoogleCallback()) return;

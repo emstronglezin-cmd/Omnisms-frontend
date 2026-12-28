@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="no-referrer">
+  <title>OmniSMS · Administration</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <!-- Connexion ------------------------------------------------------------ -->
+  <section id="ecran-connexion" class="ecran-connexion" hidden>
+    <form id="formulaire-connexion" class="carte-connexion" autocomplete="on" novalidate>
+      <div class="marque">
+        <span class="marque-pastille" aria-hidden="true"></span>
+        <span class="marque-texte">OmniSMS</span>
+      </div>
+      <h1>Administration</h1>
+      <p class="sous-titre">Accès réservé. Toute action est journalisée.</p>
+
+      <label for="champ-mot-de-passe">Mot de passe administrateur</label>
+      <input id="champ-mot-de-passe" name="password" type="password"
+             autocomplete="current-password" required minlength="12"
+             spellcheck="false" autocapitalize="off">
+      <p id="erreur-connexion" class="erreur" role="alert" hidden></p>
+
+      <button id="bouton-connexion" type="submit" class="bouton-principal">
+        Se connecter
+      </button>
+      <p class="note-securite">
+        Session de 4 heures, cookie HttpOnly. Cinq tentatives par quart d'heure.
+      </p>
+    </form>
+  </section>
+
+  <!-- Console ------------------------------------------------------------- -->
+  <section id="ecran-console" hidden>
+    <header class="barre">
+      <div class="marque">
+        <span class="marque-pastille" aria-hidden="true"></span>
+        <span class="marque-texte">OmniSMS <span class="marque-suffixe">Administration</span></span>
+      </div>
+      <div class="barre-actions">
+        <span id="etat-backend" class="badge badge-neutre">API : état inconnu</span>
+        <button id="bouton-deconnexion" type="button" class="bouton-discret">Déconnexion</button>
+      </div>
+    </header>
+
+    <nav class="onglets" aria-label="Sections">
+      <button class="onglet actif" data-section="vue" type="button">Vue d'ensemble</button>
+      <button class="onglet" data-section="maintenance" type="button">Maintenance</button>
+      <button class="onglet" data-section="annonces" type="button">Annonces</button>
+      <button class="onglet" data-section="utilisateurs" type="button">Utilisateurs</button>
+      <button class="onglet" data-section="organisations" type="button">Organisations</button>
+      <button class="onglet" data-section="abonnements" type="button">Abonnements</button>
+      <button class="onglet" data-section="journal" type="button">Journal</button>
+    </nav>
+
+    <p id="bandeau-erreur" class="bandeau" role="alert" hidden></p>
+    <p id="bandeau-succes" class="bandeau bandeau-succes" role="status" hidden></p>
+    <p id="bandeau-backend" class="bandeau bandeau-avertissement" hidden></p>
+
+    <main>
+      <!-- Vue d'ensemble -->
+      <section class="panneau actif" data-panneau="vue">
+        <h2>Vue d'ensemble</h2>
+        <div id="cartes-vue" class="cartes"></div>
+        <div class="bloc">
+          <h3>État public du service</h3>
+          <pre id="apercu-status" class="code">—</pre>
+        </div>
+      </section>
+
+      <!-- Maintenance -->
+      <section class="panneau" data-panneau="maintenance">
+        <h2>Maintenance</h2>
+        <p class="explication">
+          Quand la maintenance est active, l'application mobile et le site affichent
+          l'écran d'information ci-dessous à la place de leur contenu habituel.
+        </p>
+        <form id="formulaire-maintenance" class="formulaire" novalidate>
+          <div class="ligne">
+            <label class="bascule">
+              <input type="checkbox" id="maintenance-active">
+              <span>Activer la maintenance</span>
+            </label>
+          </div>
+          <div class="ligne">
+            <label for="maintenance-message">Message affiché (400 caractères max)</label>
+            <textarea id="maintenance-message" maxlength="400" rows="3"
+              placeholder="Nous revenons dans quelques minutes."></textarea>
+          </div>
+          <div class="ligne double">
+            <div>
+              <label for="maintenance-debut">Début planifié</label>
+              <input type="datetime-local" id="maintenance-debut">
+            </div>
+            <div>
+              <label for="maintenance-fin">Fin prévue</label>
+              <input type="datetime-local" id="maintenance-fin">
+            </div>
+          </div>
+          <div class="ligne">
+            <fieldset>
+              <legend>Plateformes bloquées</legend>
+              <label class="case"><input type="checkbox" class="surface" value="android"> Android</label>
+              <label class="case"><input type="checkbox" class="surface" value="ios"> iOS</label>
+              <label class="case"><input type="checkbox" class="surface" value="web"> Web / PWA</label>
+            </fieldset>
+          </div>
+          <div class="ligne actions">
+            <button type="submit" class="bouton-principal">Enregistrer</button>
+            <button type="button" id="bouton-recharger-maintenance" class="bouton-discret">Recharger</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Annonces -->
+      <section class="panneau" data-panneau="annonces">
+        <h2>Annonces</h2>
+        <form id="formulaire-annonce" class="formulaire" novalidate>
+          <input type="hidden" id="annonce-id">
+          <div class="ligne">
+            <label for="annonce-titre">Titre (120 caractères max)</label>
+            <input id="annonce-titre" maxlength="120" required>
+          </div>
+          <div class="ligne">
+            <label for="annonce-message">Message (500 caractères max)</label>
+            <textarea id="annonce-message" maxlength="500" rows="3" required></textarea>
+          </div>
+          <div class="ligne double">
+            <div>
+              <label for="annonce-niveau">Niveau</label>
+              <select id="annonce-niveau">
+                <option value="info">Information</option>
+                <option value="warning">Avertissement</option>
+                <option value="critical">Critique</option>
+              </select>
+            </div>
+            <div>
+              <label class="case"><input type="checkbox" id="annonce-active" checked> Publier</label>
+            </div>
+          </div>
+          <div class="ligne actions">
+            <button type="submit" class="bouton-principal">Créer l'annonce</button>
+            <button type="button" id="bouton-annuler-annonce" class="bouton-discret">Réinitialiser</button>
+          </div>
+        </form>
+        <div class="bloc"><h3>Annonces existantes</h3><div id="liste-annonces" class="liste"></div></div>
+      </section>
+
+      <!-- Utilisateurs -->
+      <section class="panneau" data-panneau="utilisateurs">
+        <h2>Utilisateurs</h2>
+        <div class="outils">
+          <input id="recherche-utilisateurs" type="search" placeholder="Nom, téléphone ou e-mail">
+          <button id="bouton-chercher-utilisateurs" class="bouton-discret" type="button">Rechercher</button>
+        </div>
+        <div id="table-utilisateurs" class="tableau-hote"></div>
+      </section>
+
+      <!-- Organisations -->
+      <section class="panneau" data-panneau="organisations">
+        <h2>Organisations</h2>
+        <div class="outils">
+          <input id="recherche-organisations" type="search" placeholder="Nom de l'organisation">
+          <button id="bouton-chercher-organisations" class="bouton-discret" type="button">Rechercher</button>
+        </div>
+        <div id="table-organisations" class="tableau-hote"></div>
+      </section>
+
+      <!-- Abonnements -->
+      <section class="panneau" data-panneau="abonnements">
+        <h2>Abonnements</h2>
+        <div class="outils">
+          <input id="recherche-abonnements" type="search" placeholder="Nom ou téléphone">
+          <button id="bouton-chercher-abonnements" class="bouton-discret" type="button">Rechercher</button>
+        </div>
+        <div id="table-abonnements" class="tableau-hote"></div>
+      </section>
+
+      <!-- Journal -->
+      <section class="panneau" data-panneau="journal">
+        <h2>Journal des actions</h2>
+        <p class="explication">Chaque modification effectuée depuis cette page y est consignée.</p>
+        <div id="table-journal" class="tableau-hote"></div>
+      </section>
+    </main>
+
+    <footer class="pied">
+      <span>OmniSMS · console d'administration</span>
+      <span id="pied-session" class="pied-session"></span>
+    </footer>
+  </section>
+
+  <script src="/app.js"></script>
+</body>
+</html>

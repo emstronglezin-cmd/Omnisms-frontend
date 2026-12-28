@@ -1,0 +1,235 @@
+'use strict';
+
+/**
+ * Tests des fonctions serverless de la console d'administration.
+ *
+ * Exécution : `node --test admin/test/fonctions.test.js`
+ *
+ * Aucun réseau, aucun déploiement : les fonctions sont appelées directement avec
+ * des objets `req`/`res` simulés, exactement comme Vercel le fait.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const { EventEmitter } = require('node:events');
+
+process.env.ADMIN_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+
+const L = require('../api/_lib.js');
+const login = require('../api/login.js');
+const logout = require('../api/logout.js');
+const session = require('../api/session.js');
+const proxy = require('../api/proxy.js');
+
+const MOT_DE_PASSE = 'MotDePasse-Test-2026!';
+
+function hacher(motDePasse) {
+  const sel = crypto.randomBytes(16);
+  const empreinte = crypto.scryptSync(motDePasse, sel, 64, { N: 16384, r: 8, p: 1 });
+  return `scrypt$${sel.toString('base64')}$${empreinte.toString('base64')}`;
+}
+
+process.env.ADMIN_PASSWORD_HASH = hacher(MOT_DE_PASSE);
+
+function requete({ method = 'POST', body = {}, headers = {} } = {}) {
+  const req = new EventEmitter();
+  req.method = method;
+  req.body = body;
+  req.headers = { host: 'admin.exemple.test', 'x-forwarded-for': '203.0.113.7', ...headers };
+  req.socket = { remoteAddress: '203.0.113.7' };
+  return req;
+}
+
+function reponse() {
+  const res = new EventEmitter();
+  res.statusCode = 200;
+  res.headers = {};
+  res.corps = null;
+  res.setHeader = (nom, valeur) => {
+    res.headers[nom.toLowerCase()] = valeur;
+  };
+  res.end = (corps) => {
+    res.corps = corps ? JSON.parse(corps) : null;
+  };
+  return res;
+}
+
+function cookieDe(res) {
+  const brut = res.headers['set-cookie'] || '';
+  return brut.split(';')[0];
+}
+
+/* ── Outils ───────────────────────────────────────────────────────────── */
+
+test('verifierMotDePasse accepte le bon mot de passe et refuse les autres', () => {
+  assert.equal(L.verifierMotDePasse(MOT_DE_PASSE, process.env.ADMIN_PASSWORD_HASH), true);
+  assert.equal(L.verifierMotDePasse('mauvais', process.env.ADMIN_PASSWORD_HASH), false);
+  assert.equal(L.verifierMotDePasse('', process.env.ADMIN_PASSWORD_HASH), false);
+  assert.equal(L.verifierMotDePasse(MOT_DE_PASSE, 'format-invalide'), false);
+});
+
+test('cheminAdminValide n’accepte que les routes /api/admin', () => {
+  assert.equal(L.cheminAdminValide('/api/admin/users'), true);
+  assert.equal(L.cheminAdminValide('/api/admin/maintenance'), true);
+  assert.equal(L.cheminAdminValide('/api/admin/subscriptions/u1/extend'), true);
+  assert.equal(L.cheminAdminValide('/api/admin/audit?page=2'), true);
+  // Hors périmètre, ou tentative de sortie du préfixe.
+  assert.equal(L.cheminAdminValide('/api/messages'), false);
+  assert.equal(L.cheminAdminValide('/api/admin/../me'), false);
+  assert.equal(L.cheminAdminValide('https://exemple.test/api/admin/users'), false);
+  assert.equal(L.cheminAdminValide('//exemple.test/api/admin/users'), false);
+  assert.equal(L.cheminAdminValide('/api/admin/évenements'), false);
+});
+
+test('signer et verifierJeton : un jeton modifié est refusé', () => {
+  const jeton = L.signer({ sub: 'admin', exp: Math.floor(Date.now() / 1000) + 60 });
+  assert.ok(jeton);
+  assert.equal(L.verifierJeton(jeton).sub, 'admin');
+  assert.equal(L.verifierJeton(jeton.slice(0, -2) + 'aa'), null);
+  assert.equal(L.verifierJeton('n’importe quoi'), null);
+  const expire = L.signer({ sub: 'admin', exp: Math.floor(Date.now() / 1000) - 10 });
+  assert.equal(L.verifierJeton(expire), null);
+  const mauvaisSujet = L.signer({ sub: 'utilisateur', exp: Math.floor(Date.now() / 1000) + 60 });
+  assert.equal(L.verifierJeton(mauvaisSujet), null);
+});
+
+/* ── Connexion ────────────────────────────────────────────────────────── */
+
+test('POST /api/login refuse une méthode autre que POST', async () => {
+  const res = reponse();
+  await login(requete({ method: 'GET' }), res);
+  assert.equal(res.statusCode, 405);
+});
+
+test('POST /api/login refuse une origine étrangère', async () => {
+  const res = reponse();
+  await login(requete({ body: { password: MOT_DE_PASSE }, headers: { origin: 'https://mechant.test' } }), res);
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.corps.code, 'ORIGIN_REFUSED');
+});
+
+test('POST /api/login délivre un cookie HttpOnly avec le bon mot de passe', async () => {
+  const res = reponse();
+  await login(requete({ body: { password: MOT_DE_PASSE }, headers: { 'x-forwarded-for': '198.51.100.1' } }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.corps.success, true);
+  const cookie = res.headers['set-cookie'];
+  assert.match(cookie, /HttpOnly/);
+  assert.match(cookie, /Secure/);
+  assert.match(cookie, /SameSite=Strict/);
+  assert.match(cookie, /Max-Age=14400/);
+});
+
+test('POST /api/login refuse un mot de passe erroné sans révéler la cause', async () => {
+  const res = reponse();
+  await login(requete({ body: { password: 'incorrect' }, headers: { 'x-forwarded-for': '198.51.100.2' } }), res);
+  assert.equal(res.statusCode, 401);
+  assert.equal(res.corps.code, 'INVALID_CREDENTIALS');
+});
+
+test('POST /api/login bloque après cinq échecs', async () => {
+  const ip = '198.51.100.3';
+  for (let i = 0; i < 5; i++) {
+    const res = reponse();
+    await login(requete({ body: { password: 'faux-' + i }, headers: { 'x-forwarded-for': ip } }), res);
+    assert.equal(res.statusCode, 401);
+  }
+  const res = reponse();
+  await login(requete({ body: { password: MOT_DE_PASSE }, headers: { 'x-forwarded-for': ip } }), res);
+  assert.equal(res.statusCode, 429);
+  assert.ok(Number(res.headers['retry-after']) > 0);
+});
+
+/* ── Session ──────────────────────────────────────────────────────────── */
+
+test('GET /api/session : non authentifié sans cookie', async () => {
+  const res = reponse();
+  await session(requete({ method: 'GET' }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.corps.data.authenticated, false);
+  assert.equal(res.corps.data.configured, true);
+  assert.equal(res.corps.data.backendConfigured, false);
+});
+
+test('GET /api/session : authentifié avec le cookie émis par /api/login', async () => {
+  const resLogin = reponse();
+  await login(requete({ body: { password: MOT_DE_PASSE }, headers: { 'x-forwarded-for': '198.51.100.4' } }), resLogin);
+  const cookie = cookieDe(resLogin);
+
+  const res = reponse();
+  await session(requete({ method: 'GET', headers: { cookie } }), res);
+  assert.equal(res.corps.data.authenticated, true);
+  assert.ok(res.corps.data.expiresAt);
+});
+
+test('POST /api/logout efface le cookie', async () => {
+  const res = reponse();
+  await logout(requete({}), res);
+  assert.equal(res.statusCode, 200);
+  assert.match(res.headers['set-cookie'], /Max-Age=0/);
+});
+
+/* ── Relais vers le backend ───────────────────────────────────────────── */
+
+async function cookieValide() {
+  const res = reponse();
+  await login(requete({ body: { password: MOT_DE_PASSE }, headers: { 'x-forwarded-for': '198.51.100.9' } }), res);
+  return cookieDe(res);
+}
+
+test('POST /api/proxy refuse sans session', async () => {
+  const res = reponse();
+  await proxy(requete({ body: { method: 'GET', path: '/api/admin/users' } }), res);
+  assert.equal(res.statusCode, 401);
+});
+
+test('POST /api/proxy exige l’en-tête anti-CSRF', async () => {
+  const cookie = await cookieValide();
+  const res = reponse();
+  await proxy(requete({ body: { method: 'GET', path: '/api/admin/users' }, headers: { cookie } }), res);
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.corps.code, 'CSRF_HEADER_MISSING');
+});
+
+test('POST /api/proxy refuse un chemin hors administration', async () => {
+  const cookie = await cookieValide();
+  const res = reponse();
+  await proxy(
+    requete({
+      body: { method: 'GET', path: '/api/me' },
+      headers: { cookie, 'x-admin-request': '1' },
+    }),
+    res,
+  );
+  assert.equal(res.statusCode, 422);
+});
+
+test('POST /api/proxy refuse une méthode non autorisée', async () => {
+  const cookie = await cookieValide();
+  const res = reponse();
+  await proxy(
+    requete({
+      body: { method: 'PUT', path: '/api/admin/users/1' },
+      headers: { cookie, 'x-admin-request': '1' },
+    }),
+    res,
+  );
+  assert.equal(res.statusCode, 422);
+});
+
+test('POST /api/proxy signale un backend non configuré (503 explicite)', async () => {
+  const cookie = await cookieValide();
+  delete process.env.BACKEND_BASE_URL;
+  delete process.env.BACKEND_ADMIN_TOKEN;
+  const res = reponse();
+  await proxy(
+    requete({
+      body: { method: 'GET', path: '/api/admin/maintenance' },
+      headers: { cookie, 'x-admin-request': '1' },
+    }),
+    res,
+  );
+  assert.equal(res.statusCode, 503);
+  assert.equal(res.corps.code, 'BACKEND_NOT_CONFIGURED');
+});
