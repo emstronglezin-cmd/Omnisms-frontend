@@ -159,8 +159,18 @@ function basculerConnexion(authentifie) {
   etat.authentifie = authentifie;
   $('#ecran-connexion').hidden = authentifie;
   $('#ecran-console').hidden = !authentifie;
-  if (authentifie) chargerSection(etat.section);
-  else $('#champ-mot-de-passe').focus();
+  if (authentifie) {
+    // On repart du haut de la console : sans cela, un défilement hérité du
+    // formulaire laissait l'écran au mauvais endroit.
+    try {
+      window.scrollTo(0, 0);
+    } catch {
+      /* ignore */
+    }
+    chargerSection(etat.section);
+  } else {
+    $('#champ-mot-de-passe').focus();
+  }
 }
 
 async function verifierSession() {
@@ -362,9 +372,9 @@ async function afficherDetailUtilisateur(userId) {
   bloc.innerHTML = `
     <h3>Détail · <code>${echapper(userId)}</code></h3>
     <pre class="code">${echapper(JSON.stringify(u, null, 2))}</pre>
-    <h3 style="margin-top:14px">Abonnements</h3>
+    <h3 class="espace-haut">Abonnements</h3>
     <pre class="code">${echapper(JSON.stringify(r.subscriptions || [], null, 2))}</pre>
-    <h3 style="margin-top:14px">Derniers paiements</h3>
+    <h3 class="espace-haut">Derniers paiements</h3>
     <pre class="code">${echapper(JSON.stringify(r.payments || [], null, 2))}</pre>`;
 }
 

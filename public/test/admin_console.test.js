@@ -375,3 +375,22 @@ test('une réponse non JSON du backend ne fait pas planter le relais', async () 
     delete process.env.BACKEND_ADMIN_TOKEN;
   }
 });
+
+test('le CSS de la console neutralise bien l’attribut hidden', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'admin', 'style.css'), 'utf8');
+  // Régression réelle : `display: grid` sur .ecran-connexion annulait `hidden`,
+  // le formulaire restait affiché après connexion.
+  assert.match(css, /\[hidden\]\s*\{\s*display:\s*none\s*!important;?\s*\}/);
+  // La règle de grille de l'écran de connexion reste en place : c'est bien
+  // l'override `!important` qui rétablit le comportement de `hidden`.
+  assert.match(css, /\.ecran-connexion\s*\{[^}]*display:\s*grid/);
+});
+
+test('aucun style inline dans la console (la CSP les bloque)', () => {
+  for (const fichier of ['index.html', 'app.js']) {
+    const contenu = fs.readFileSync(path.join(__dirname, '..', 'admin', fichier), 'utf8');
+    assert.ok(!/\sstyle="/.test(contenu), `${fichier} contient un attribut style inline`);
+  }
+  const css = fs.readFileSync(path.join(__dirname, '..', 'admin', 'style.css'), 'utf8');
+  assert.match(css, /\.espace-haut\s*\{/);
+});

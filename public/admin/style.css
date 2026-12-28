@@ -16,6 +16,12 @@
 
 * { box-sizing: border-box; }
 
+/* L'attribut `hidden` doit TOUJOURS l'emporter sur une règle de mise en page.
+   Sans cette ligne, `.ecran-connexion { display: grid }` annulait `hidden` :
+   après connexion, le formulaire restait affiché au-dessus de la console et
+   l'administrateur croyait que rien ne s'était passé. */
+[hidden] { display: none !important; }
+
 html, body {
   margin: 0;
   padding: 0;
@@ -269,4 +275,12 @@ tbody tr:hover { background: rgba(79, 140, 255, 0.06); }
   .formulaire .ligne.double { grid-template-columns: 1fr; }
   .bandeau { margin: 0 16px; }
   .barre { padding: 14px 16px; }
+}
+
+/* Utilitaires (aucun style inline : la CSP de la console l'interdit). */
+.espace-haut { margin-top: 14px; }
+.code-bref {
+  display: inline-block;
+  padding: 6px 8px;
+  max-width: 100%;
 }
