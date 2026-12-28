@@ -13,7 +13,7 @@ Le frontend possède maintenant :
 
 1. un **écran de maintenance** (application Flutter + PWA) qui s'affiche quand le
    service est arrêté, en lisant un état public ;
-2. une **page d'administration** déployée sur Vercel (`omnisms-admin`) qui pilote la
+2. une **page d'administration** déployée sur Vercel (route `/admin` du projet `omnisms-frontend`) qui pilote la
    maintenance, les annonces, les utilisateurs, les organisations et les abonnements.
 
 La page d'administration n'appelle jamais votre API depuis le navigateur : elle passe
@@ -313,7 +313,7 @@ Plus des tests unitaires : validation des bornes (`message` > 400 caractères �
 |---|---|---|
 | Flutter `service_status_service.dart` | `GET /api/status` (délai 8 s) | Aucun blocage : l'application s'ouvre normalement |
 | PWA `public/maintenance.js` | `GET /api/status` (délai 8 s) | Aucun blocage |
-| Page admin Vercel (`omnisms-admin`) | `POST /api/admin/*` via la fonction `api/proxy` du projet Vercel | Affiche « API d'administration non disponible » |
+| Page admin Vercel (`omnisms-admin`) | `POST /api/admin/*` via la fonction `api/console-proxy.js` du projet Vercel | Affiche « API d'administration non disponible » |
 
 Conséquence : tant que vos routes n'existent pas, rien ne casse côté utilisateurs. Dès
 que `GET /api/status` répond, l'écran de maintenance devient opérationnel sans nouvelle

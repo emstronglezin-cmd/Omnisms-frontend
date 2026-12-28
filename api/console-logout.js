@@ -1,6 +1,6 @@
 'use strict';
 
-/** POST /api/logout — détruit le cookie de session. */
+/** POST /api/console-logout — détruit le cookie de session. */
 
 const L = require('./_lib.js');
 

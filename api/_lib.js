@@ -131,6 +131,18 @@ function verifierJeton(jeton) {
   return charge;
 }
 
+/**
+ * Compare la clé de console envoyée à celle scellée dans le cookie de session.
+ * Comparaison en temps constant ; toute longueur différente est refusée avant.
+ */
+function cleConsoleValide(envoyee, attendue) {
+  if (typeof envoyee !== 'string' || typeof attendue !== 'string') return false;
+  if (!envoyee.length || envoyee.length !== attendue.length) return false;
+  const a = Buffer.from(envoyee);
+  const b = Buffer.from(attendue);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 function lireCookies(req) {
   const brut = req.headers.cookie || '';
   const out = {};
@@ -292,6 +304,7 @@ module.exports = {
   signer,
   verifierJeton,
   sessionCourante,
+  cleConsoleValide,
   cookieSession,
   cookieExpire: () => `${COOKIE_NAME}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`,
   ipDe,

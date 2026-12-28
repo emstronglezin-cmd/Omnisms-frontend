@@ -3,13 +3,37 @@
 /**
  * Console d'administration OmniSMS.
  *
- * Le navigateur ne parle qu'à deux fonctions du même domaine : `/api/session`,
- * `/api/login`, `/api/logout` et `/api/proxy`. Aucun jeton du backend ne transite
- * par cette page.
+ * Le navigateur ne parle qu'à quatre fonctions du même domaine :
+ * `/api/console-session`, `/api/console-login`, `/api/console-logout` et
+ * `/api/console-proxy`. Aucun jeton du backend ne transite par cette page.
+ *
+ * La clé de console (`sessionStorage`) est exigée par le relais en plus du
+ * cookie : elle est remise une seule fois, à la connexion, et disparaît à la
+ * fermeture de l'onglet. Conséquence assumée : recharger la page oblige à
+ * ressaisir le mot de passe.
  */
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+const CLE_STORAGE = 'omnisms_console_key';
+
+function lireCle() {
+  try {
+    return sessionStorage.getItem(CLE_STORAGE) || '';
+  } catch {
+    return '';
+  }
+}
+
+function ecrireCle(valeur) {
+  try {
+    if (valeur) sessionStorage.setItem(CLE_STORAGE, valeur);
+    else sessionStorage.removeItem(CLE_STORAGE);
+  } catch {
+    /* stockage indisponible : la connexion échouera proprement */
+  }
+}
 
 const etat = {
   authentifie: false,
@@ -23,7 +47,11 @@ async function appelApi(chemin, options = {}) {
   const reponse = await fetch(chemin, {
     method: options.method || 'GET',
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', 'X-Admin-Request': '1' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Admin-Request': '1',
+      'X-Console-Key': lireCle(),
+    },
     body: options.body ? JSON.stringify(options.body) : undefined,
   });
   let donnees = {};
@@ -32,7 +60,7 @@ async function appelApi(chemin, options = {}) {
   } catch {
     donnees = { success: false, code: 'BAD_RESPONSE' };
   }
-  if (reponse.status === 401 && chemin !== '/api/login' && chemin !== '/api/session') {
+  if (reponse.status === 401 && chemin !== '/api/console-login' && chemin !== '/api/console-session') {
     basculerConnexion(false);
   }
   return { statut: reponse.status, ...donnees };
@@ -40,7 +68,7 @@ async function appelApi(chemin, options = {}) {
 
 /** Appel de l'API d'administration du backend, via la fonction relais. */
 function apiBackend(chemin, methode = 'GET', corps = null) {
-  return appelApi('/api/proxy', {
+  return appelApi('/api/console-proxy', {
     method: 'POST',
     body: { method: methode, path: chemin, body: corps },
   });
@@ -110,7 +138,7 @@ function basculerConnexion(authentifie) {
 }
 
 async function verifierSession() {
-  const r = await appelApi('/api/session');
+  const r = await appelApi('/api/console-session');
   const d = r.data || {};
   if (!d.configured) {
     $('#erreur-connexion').textContent =
@@ -120,7 +148,14 @@ async function verifierSession() {
   }
   etat.backendConfigure = !!d.backendConfigure;
   majBadgeBackend(d.backendConfigure, d.configured);
-  basculerConnexion(!!d.authenticated);
+
+  // Cookie valide mais clé de console absente (page rechargée, onglet rouvert) :
+  // le relais refuserait les appels, on redemande donc le mot de passe.
+  const authentifie = !!d.authenticated && !!lireCle();
+  if (!!d.authenticated && !lireCle()) {
+    await appelApi('/api/console-logout', { method: 'POST' });
+  }
+  basculerConnexion(authentifie);
   if (d.authenticated && d.expiresAt) {
     $('#pied-session').textContent = `Session valable jusqu'à ${dateLisible(d.expiresAt)}`;
   }
@@ -148,9 +183,10 @@ $('#formulaire-connexion').addEventListener('submit', async (e) => {
   erreur.hidden = true;
   bouton.disabled = true;
   try {
-    const r = await appelApi('/api/login', { method: 'POST', body: { password: motDePasse } });
+    const r = await appelApi('/api/console-login', { method: 'POST', body: { password: motDePasse } });
     if (r.success) {
       $('#champ-mot-de-passe').value = '';
+      if (r.data && r.data.consoleKey) ecrireCle(r.data.consoleKey);
       basculerConnexion(true);
       await verifierSession();
     } else {
@@ -166,7 +202,8 @@ $('#formulaire-connexion').addEventListener('submit', async (e) => {
 });
 
 $('#bouton-deconnexion').addEventListener('click', async () => {
-  await appelApi('/api/logout', { method: 'POST' });
+  await appelApi('/api/console-logout', { method: 'POST' });
+  ecrireCle('');
   basculerConnexion(false);
 });
 
@@ -570,6 +607,6 @@ verifierSession().catch(() => {
 
 setInterval(async () => {
   if (!etat.authentifie) return;
-  const r = await appelApi('/api/session').catch(() => null);
+  const r = await appelApi('/api/console-session').catch(() => null);
   if (r && r.data && !r.data.authenticated) basculerConnexion(false);
 }, 120000);

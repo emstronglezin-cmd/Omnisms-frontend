@@ -1,0 +1,83 @@
+# Console d'administration OmniSMS
+
+Interface de pilotage du service, servie par le projet Vercel `omnisms-frontend` sur la
+route **`/admin`**. Elle n'est pas versionnée dans un projet séparé : le plan d'origine
+prévoyait un projet Vercel distinct, mais l'outil de déploiement disponible ne permet pas
+de créer le premier déploiement d'un projet neuf (`projectSettings` refusé par l'API).
+L'isolation est donc obtenue autrement (voir « Sécurité »).
+
+```
+api/                          fonctions serverless (Node, CommonJS, zéro dépendance)
+├── _lib.js                   outils partagés (préfixe « _ » : jamais exposé en route)
+├── console-login.js          POST /api/console-login
+├── console-logout.js         POST /api/console-logout
+├── console-session.js        GET  /api/console-session
+└── console-proxy.js          POST /api/console-proxy  → seul chemin vers /api/admin/*
+public/admin/                 interface (aucun script inline)
+├── index.html  app.js  style.css
+public/test/admin_console.test.js   tests des fonctions (node --test)
+```
+
+## Sections et routes backend attendues
+
+| Section | Route backend |
+|---|---|
+| Vue d'ensemble | `GET /api/admin/overview` |
+| Maintenance | `GET` / `PUT /api/admin/maintenance` |
+| Annonces | `GET`,`POST /api/admin/announcements`, `PATCH`,`DELETE …/:id` |
+| Utilisateurs | `GET /api/admin/users`, `PATCH`,`DELETE …/:id` |
+| Organisations | `GET /api/admin/organizations`, `PATCH …/:id` |
+| Abonnements | `GET /api/admin/subscriptions`, `POST …/:id/extend`, `…/revoke` |
+| Journal | `GET /api/admin/audit` |
+
+Contrat complet : `docs/PROMPT_BACKEND_ADMIN_MAINTENANCE.md`.
+
+## Sécurité mise en place
+
+| Mesure | Détail |
+|---|---|
+| Mot de passe | haché **scrypt** dans `ADMIN_PASSWORD_HASH`, comparaison en temps constant |
+| Anti-force brute | 5 tentatives / 15 min / IP, puis blocage 15 min |
+| Session | cookie `HttpOnly; Secure; SameSite=Strict`, signé HMAC-SHA256, 4 h |
+| Clé de console | aléatoire, remise une fois à la connexion, gardée en `sessionStorage`, exigée par le relais en plus du cookie : un script injecté ailleurs sur le domaine ne la connaît pas |
+| Anti-CSRF | `SameSite=Strict` + en-tête `X-Admin-Request: 1` + contrôle d'origine |
+| SSRF | liste blanche stricte : seuls `/api/admin/…` sont relayés |
+| Secret backend | `BACKEND_ADMIN_TOKEN` ajouté côté serveur, jamais exposé au navigateur |
+| En-têtes | CSP `default-src 'none'`, `frame-ancestors 'none'`, HSTS, `noindex`, `no-referrer` |
+| Journalisation | chaque mutation du backend doit écrire une ligne d'audit (voir le prompt backend) |
+
+Conséquence de la clé de console : **recharger la page oblige à ressaisir le mot de passe.**
+
+## Variables d'environnement (Vercel → projet `omnisms-frontend`)
+
+| Nom | Contenu |
+|---|---|
+| `ADMIN_PASSWORD_HASH` | sortie de `node tool/admin_password.js` (*Sensitive*) |
+| `ADMIN_SESSION_SECRET` | `openssl rand -hex 32` (*Sensitive*) |
+| `BACKEND_BASE_URL` | `https://omnisms-backend.onrender.com` |
+| `BACKEND_ADMIN_TOKEN` | même valeur que `ADMIN_API_TOKEN` côté backend (*Sensitive*) |
+
+Après modification : **redéployer** (les fonctions lisent leur environnement au déploiement).
+
+Changer le mot de passe :
+```bash
+node tool/admin_password.js            # affiche le nouveau hachage
+# Vercel → omnisms-frontend → Settings → Environment Variables → ADMIN_PASSWORD_HASH
+# puis Deployments → Redeploy
+```
+
+## Tests
+
+```bash
+node --test public/test/admin_console.test.js
+```
+
+Couvrent : mot de passe, session signée et expirée, clé de console, anti-CSRF, origine,
+liste blanche des chemins, refus sans session, backend non configuré.
+
+## Limites connues
+
+- Limitation de débit en mémoire : remise à zéro au redémarrage d'une instance. Pour une
+  garantie forte, ajouter un pare-feu Vercel ou un compteur partagé (Redis).
+- La console partage le domaine du site public. La clé de console compense, mais un projet
+  Vercel séparé resterait préférable si l'API le permet un jour.

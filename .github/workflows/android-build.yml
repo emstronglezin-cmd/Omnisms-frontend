@@ -58,16 +58,13 @@ jobs:
       - name: Tests Flutter
         run: flutter test
 
-      - name: Tests PWA
+      - name: Tests PWA et console d'administration
+        # Inclut public/test/admin_console.test.js : mot de passe scrypt, session
+        # signée, clé de console, anti-CSRF, liste blanche des chemins relayés.
         # « node --test <dossier> » n'est plus accepté à partir de Node 22 :
         # l'argument y est traité comme un module. On passe donc les fichiers
         # explicitement, ce qui fonctionne sur toutes les versions.
         run: node --test public/test/*.test.js
-
-      - name: Tests de la console d'administration
-        # Fonctions serverless : mot de passe scrypt, session signée, anti-CSRF,
-        # liste blanche des chemins relayés. Aucun réseau, aucun déploiement.
-        run: node --test admin/test/fonctions.test.js
 
       - name: Compiler les APK de publication
         # --split-per-abi : une APK par architecture, nettement plus légère

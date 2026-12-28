@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * POST /api/login — authentification de l'administrateur.
+ * POST /api/console-login — authentification de l'administrateur.
  *
  * Sécurité :
  *  - mot de passe comparé à un hachage scrypt (variable `ADMIN_PASSWORD_HASH`),
@@ -60,18 +60,32 @@ module.exports = async function handler(req, res) {
 
   L.reinitialiserLimite(ip);
 
+  // Clé de console : valeur aléatoire remise UNE fois à la page, conservée
+  // dans son `sessionStorage` (jamais dans un cookie). Le relais l'exige à
+  // chaque appel : un script injecté dans une autre page du même domaine ne
+  // peut pas la connaître, donc le cookie seul ne suffit pas à agir.
+  const cleConsole = require('node:crypto').randomBytes(24).toString('hex');
+
   const jeton = L.signer({
     sub: 'admin',
     iat: Math.floor(Date.now() / 1000),
     exp: Math.floor(Date.now() / 1000) + L.SESSION_TTL_SECONDS,
     jti: require('node:crypto').randomBytes(12).toString('hex'),
+    ck: cleConsole,
   });
   if (!jeton) return L.refus(res, 503, 'ADMIN_NOT_CONFIGURED');
 
   L.json(
     res,
     200,
-    { success: true, data: { authenticated: true, expiresIn: L.SESSION_TTL_SECONDS } },
+    {
+      success: true,
+      data: {
+        authenticated: true,
+        expiresIn: L.SESSION_TTL_SECONDS,
+        consoleKey: cleConsole,
+      },
+    },
     { 'Set-Cookie': L.cookieSession(jeton, L.SESSION_TTL_SECONDS) },
   );
 };

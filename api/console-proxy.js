@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * POST /api/proxy — unique porte d'entrée vers l'API d'administration du backend.
+ * POST /api/console-proxy — unique porte d'entrée vers l'API d'administration du backend.
  *
  * Le navigateur n'envoie que `{ method, path, body }` ; le jeton du backend
  * (`BACKEND_ADMIN_TOKEN`) est ajouté ici, côté serveur, et n'est jamais exposé.
@@ -11,6 +11,10 @@
  *  - même origine exigée ;
  *  - en-tête personnalisé `X-Admin-Request: 1` exigé (un formulaire HTML étranger
  *    ne peut pas l'ajouter, ce qui bloque le CSRF même si le cookie fuitait) ;
+ *  - clé de console exigée (`X-Console-Key`) : valeur aléatoire remise à la page
+ *    au moment de la connexion et conservée dans son `sessionStorage`. Un script
+ *    injecté dans une autre page du même domaine ne peut pas la lire, donc le
+ *    cookie de session, seul, ne permet aucune action ;
  *  - liste blanche stricte des chemins : aucune requête arbitraire, donc pas de
  *    SSRF vers un autre hôte ni vers les routes utilisateur ;
  *  - méthodes limitées à GET, POST, PATCH, DELETE.
@@ -25,7 +29,12 @@ module.exports = async function handler(req, res) {
     res.setHeader('Allow', 'POST');
     return L.refus(res, 405, 'METHOD_NOT_ALLOWED');
   }
-  if (!L.sessionCourante(req)) return L.refus(res, 401, 'UNAUTHORIZED');
+  const session = L.sessionCourante(req);
+  if (!session) return L.refus(res, 401, 'UNAUTHORIZED');
+  const cleEnvoyee = String(req.headers['x-console-key'] || '');
+  if (!L.cleConsoleValide(cleEnvoyee, session.ck)) {
+    return L.refus(res, 401, 'CONSOLE_KEY_REQUIRED');
+  }
   if (!L.origineAutorisee(req)) return L.refus(res, 403, 'ORIGIN_REFUSED');
   if (req.headers['x-admin-request'] !== '1') return L.refus(res, 403, 'CSRF_HEADER_MISSING');
 

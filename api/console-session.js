@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * GET /api/session — état de la session courante.
+ * GET /api/console-session — état de la session courante.
  *
  * Sert au chargement de la page pour savoir s'il faut afficher le formulaire de
  * connexion ou le tableau de bord. Ne renvoie aucune donnée sensible.
