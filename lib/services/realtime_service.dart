@@ -1,6 +1,7 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/widgets.dart' show WidgetsBinding, WidgetsBindingObserver, AppLifecycleState;
 import 'package:socket_io_client/socket_io_client.dart' as io;
 
@@ -425,7 +426,31 @@ class RealtimeService with WidgetsBindingObserver implements PresenceSource {
       case AppLifecycleState.paused:
       case AppLifecycleState.detached:
       case AppLifecycleState.hidden:
+        // Arrière-plan MOBILE : libérer délibérément la liaison. Un socket
+        // encore ouvert fait croire au backend que l'utilisateur est « en
+        // ligne » → message livré uniquement par Socket.IO → jamais traité
+        // par une app suspendue = notification perdue. En se déconnectant
+        // proprement, le backend bascule sur le chemin prévu : message
+        // conservé (ROUTE_OFFLINE_HOLD) + push FCM audible. Le retour au
+        // premier plan reconnecte (cas resumed) et deliverPendingMessages
+        // côté serveur renvoie ce qui était en attente. Jamais de SMS
+        // externe pour autant : le hold interne reste la règle.
+        // Web/PWA exclu : un onglet caché n'interrompt pas l'exécution et
+        // la reconnexion est instantanée au retour.
+        if (!kIsWeb &&
+            (Platform.isAndroid || Platform.isIOS) &&
+            (_socket?.connected ?? false)) {
+          debugPrint('[Realtime] arrière-plan → déconnexion propre (le push FCM prend le relais)');
+          _heartbeatTimer?.cancel();
+          try {
+            _socket?.disconnect();
+          } catch (e) {
+            debugPrint('[Realtime] déconnexion arrière-plan impossible: $e');
+          }
+        }
+        break;
       case AppLifecycleState.inactive:
+        // Transitoire (volet de notifications, changement d'app) : aucun changement.
         break;
     }
   }
