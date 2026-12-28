@@ -394,3 +394,13 @@ test('aucun style inline dans la console (la CSP les bloque)', () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'admin', 'style.css'), 'utf8');
   assert.match(css, /\.espace-haut\s*\{/);
 });
+
+test('la page lit le même nom de champ que la fonction de session', () => {
+  const session = fs.readFileSync(path.join(__dirname, '..', '..', 'api', 'console-session.js'), 'utf8');
+  const page = fs.readFileSync(path.join(__dirname, '..', 'admin', 'app.js'), 'utf8');
+  // Régression réelle : le serveur renvoyait `backendConfigured`, la page lisait
+  // `backendConfigure` → le badge affichait « non configuré » en permanence.
+  assert.match(session, /backendConfigured\s*:/);
+  assert.match(page, /d\.backendConfigured/);
+  assert.ok(!/d\.backendConfigure\b(?!d)/.test(page), 'lecture d’un champ inexistant');
+});

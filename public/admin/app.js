@@ -182,7 +182,7 @@ async function verifierSession() {
     $('#erreur-connexion').hidden = false;
     $('#bouton-connexion').disabled = true;
   }
-  etat.backendConfigure = !!d.backendConfigure;
+  etat.backendConfigure = !!d.backendConfigured;
   majBadgeBackend();
 
   // Cookie valide mais clé de console absente (page rechargée, onglet rouvert) :
