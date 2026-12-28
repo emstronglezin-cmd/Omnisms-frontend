@@ -11,12 +11,25 @@
  * cookie : elle est remise une seule fois, à la connexion, et disparaît à la
  * fermeture de l'onglet. Conséquence assumée : recharger la page oblige à
  * ressaisir le mot de passe.
+ *
+ * Les sections reflètent les routes RÉELLEMENT montées par le backend
+ * (`/api/admin/stats`, `users`, `user/:id`, `subscriptions`, `payments`,
+ * `credits/…`). La maintenance et les annonces sont préparées mais dépendent
+ * d'une route encore absente côté serveur : l'interface le dit clairement au
+ * lieu de faire croire que l'action a fonctionné.
  */
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
 const CLE_STORAGE = 'omnisms_console_key';
+
+const etat = {
+  authentifie: false,
+  backendConfigure: false,
+  section: 'vue',
+  curseurUtilisateurs: null,
+};
 
 function lireCle() {
   try {
@@ -34,12 +47,6 @@ function ecrireCle(valeur) {
     /* stockage indisponible : la connexion échouera proprement */
   }
 }
-
-const etat = {
-  authentifie: false,
-  backendConfigure: false,
-  section: 'vue',
-};
 
 /* ── Appels ───────────────────────────────────────────────────────────── */
 
@@ -83,27 +90,41 @@ function message(texte, type = 'erreur') {
   clearTimeout(cible._minuteur);
   cible._minuteur = setTimeout(() => {
     cible.hidden = true;
-  }, 6000);
+  }, 7000);
+}
+
+function bandeauBackend(texte) {
+  const bandeau = $('#bandeau-backend');
+  bandeau.textContent = texte;
+  bandeau.hidden = false;
 }
 
 function signalerErreur(reponse, contexte) {
-  if (reponse.code === 'BACKEND_NOT_CONFIGURED' || reponse.code === 'BACKEND_UNREACHABLE') {
-    afficherBandeauBackend(reponse.message);
+  // Réponses du backend : { error, code } — pas de champ `message`.
+  const detail = reponse.error || reponse.message || reponse.code || 'échec';
+  if (reponse.statut === 404 && reponse.code === 'ADMIN_ROUTE_NOT_FOUND') {
+    message(`${contexte} : cette route n'existe pas encore côté backend.`, 'erreur');
     return;
   }
-  if (reponse.statut === 404) {
-    message(`${contexte} : route absente du backend (404).`, 'erreur');
+  if (reponse.statut === 403 && reponse.code === 'INVALID_ADMIN_KEY') {
+    bandeauBackend(
+      "Le backend refuse la clé d'administration (403). Sur Render, la variable ADMIN_KEY " +
+        'doit contenir exactement le jeton BACKEND_ADMIN_TOKEN du projet Vercel.',
+    );
     return;
   }
-  message(`${contexte} : ${reponse.message || reponse.code || 'échec'}`, 'erreur');
-}
-
-function afficherBandeauBackend(texte) {
-  const bandeau = $('#bandeau-backend');
-  bandeau.textContent =
-    texte ||
-    "L'API d'administration du backend n'est pas encore disponible. Voir docs/PROMPT_BACKEND_ADMIN_MAINTENANCE.md.";
-  bandeau.hidden = false;
+  if (reponse.statut === 401 && reponse.code === 'NO_ADMIN_KEY') {
+    bandeauBackend(
+      "Le backend n'a pas de clé d'administration configurée (ADMIN_KEY absent sur Render). " +
+        'Voir docs/CONSOLE_ADMIN.md.',
+    );
+    return;
+  }
+  if (reponse.statut === 429 && reponse.code === 'ADMIN_RATE_LIMIT') {
+    message(`${contexte} : trop de requêtes, patientez quelques minutes.`, 'erreur');
+    return;
+  }
+  message(`${contexte} : ${detail}`, 'erreur');
 }
 
 function echapper(valeur) {
@@ -116,8 +137,13 @@ function echapper(valeur) {
 
 function dateLisible(valeur) {
   if (!valeur) return '—';
-  const d = new Date(valeur);
-  return Number.isNaN(d.getTime()) ? echapper(valeur) : d.toLocaleString('fr-FR');
+  // Les dates Firestore arrivent parfois sous la forme { _seconds, _nanoseconds }.
+  let brut = valeur;
+  if (typeof valeur === 'object' && valeur._seconds !== undefined) {
+    brut = new Date(valeur._seconds * 1000).toISOString();
+  }
+  const d = new Date(brut);
+  return Number.isNaN(d.getTime()) ? echapper(String(valeur)) : d.toLocaleString('fr-FR');
 }
 
 function tableau(entetes, lignes) {
@@ -147,30 +173,25 @@ async function verifierSession() {
     $('#bouton-connexion').disabled = true;
   }
   etat.backendConfigure = !!d.backendConfigure;
-  majBadgeBackend(d.backendConfigure, d.configured);
+  majBadgeBackend();
 
   // Cookie valide mais clé de console absente (page rechargée, onglet rouvert) :
   // le relais refuserait les appels, on redemande donc le mot de passe.
   const authentifie = !!d.authenticated && !!lireCle();
-  if (!!d.authenticated && !lireCle()) {
-    await appelApi('/api/console-logout', { method: 'POST' });
-  }
+  if (d.authenticated && !lireCle()) await appelApi('/api/console-logout', { method: 'POST' });
   basculerConnexion(authentifie);
-  if (d.authenticated && d.expiresAt) {
+  if (authentifie && d.expiresAt) {
     $('#pied-session').textContent = `Session valable jusqu'à ${dateLisible(d.expiresAt)}`;
   }
 }
 
-function majBadgeBackend(configure, adminConfigure) {
+function majBadgeBackend() {
   const badge = $('#etat-backend');
-  if (!adminConfigure) {
-    badge.textContent = 'Admin : non configuré';
+  if (!etat.backendConfigure) {
+    badge.textContent = 'Backend : non configuré';
     badge.className = 'badge badge-ko';
-  } else if (!configure) {
-    badge.textContent = 'API : non configurée';
-    badge.className = 'badge badge-neutre';
   } else {
-    badge.textContent = 'API : configurée';
+    badge.textContent = 'Backend : configuré';
     badge.className = 'badge badge-ok';
   }
 }
@@ -222,12 +243,12 @@ function chargerSection(section) {
   if (!etat.authentifie) return;
   const actions = {
     vue: chargerVue,
+    utilisateurs: () => chargerUtilisateurs(),
+    abonnements: chargerAbonnements,
+    paiements: chargerPaiements,
+    credits: chargerCredits,
     maintenance: chargerMaintenance,
     annonces: chargerAnnonces,
-    utilisateurs: () => chargerUtilisateurs(),
-    organisations: () => chargerOrganisations(),
-    abonnements: () => chargerAbonnements(),
-    journal: chargerJournal,
   };
   (actions[section] || chargerVue)();
 }
@@ -235,22 +256,19 @@ function chargerSection(section) {
 /* ── Vue d'ensemble ───────────────────────────────────────────────────── */
 
 async function chargerVue() {
-  const r = await apiBackend('/api/admin/overview');
   const hote = $('#cartes-vue');
-  if (!r.success) {
-    hote.innerHTML = '<p class="vide">Statistiques indisponibles pour le moment.</p>';
-    if (r.statut !== 404) signalerErreur(r, 'Vue d\'ensemble');
-    else afficherBandeauBackend();
+  const r = await apiBackend('/api/admin/stats');
+  if (!r.stats) {
+    hote.innerHTML = '<p class="vide">Statistiques indisponibles.</p>';
+    if (!r.success && r.statut !== 404) signalerErreur(r, 'Statistiques');
   } else {
-    const d = r.data || {};
-    const compteurs = d.counts || {};
+    const s = r.stats;
     const cartes = [
-      ['Utilisateurs', compteurs.users],
-      ['Organisations', compteurs.organizations],
-      ['Abonnés Premium', compteurs.premiumUsers],
-      ['Messages aujourd’hui', compteurs.messagesToday],
-      ['Base de données', d.database && d.database.ok ? 'OK' : 'À vérifier'],
-      ['Version', d.version],
+      ['Utilisateurs', s.totalUsers],
+      ['Abonnés', s.subscribedUsers],
+      ['Abonnements enregistrés', s.subscriptions],
+      ['Paiements', s.totalPayments],
+      ['Paiements réussis', s.successfulPayments],
     ];
     hote.innerHTML = cartes
       .map(
@@ -260,13 +278,218 @@ async function chargerVue() {
       .join('');
   }
 
-  const statut = await apiBackend('/api/admin/maintenance');
-  $('#apercu-status').textContent = statut.success
-    ? JSON.stringify(statut.data, null, 2)
-    : 'État public indisponible (route /api/admin/maintenance).';
+  const sante = await apiBackend('/api/admin/health');
+  $('#apercu-sante').textContent = sante.status
+    ? JSON.stringify(sante, null, 2)
+    : 'Santé indisponible : la clé d’administration a-t-elle été acceptée par le backend ?';
+  if (!sante.status && sante.code) signalerErreur(sante, 'Santé');
 }
 
-/* ── Maintenance ──────────────────────────────────────────────────────── */
+/* ── Utilisateurs ─────────────────────────────────────────────────────── */
+
+async function chargerUtilisateurs(suite) {
+  const filtre = $('#filtre-utilisateurs').value;
+  const curseur = suite ? etat.curseurUtilisateurs : null;
+  const requete =
+    `/api/admin/users?limit=25` +
+    (filtre ? `&subscribed=${filtre}` : '') +
+    (curseur ? `&after=${encodeURIComponent(curseur)}` : '');
+  const r = await apiBackend(requete);
+  const hote = $('#table-utilisateurs');
+  if (!r.users) {
+    hote.innerHTML = '<p class="vide">Liste indisponible.</p>';
+    if (r.code) signalerErreur(r, 'Utilisateurs');
+    return;
+  }
+  etat.curseurUtilisateurs = r.nextAfter || null;
+  $('#bouton-page-suivante').hidden = !etat.curseurUtilisateurs;
+  hote.innerHTML = tableau(
+    ['Identifiant', 'Abonné', 'Depuis', 'Moyen', 'Montant', 'Actions'],
+    r.users.map(
+      (u) => `
+      <tr>
+        <td><code>${echapper(u.userId)}</code><br><span class="etiquette">${dateLisible(u.createdAt)}</span></td>
+        <td><span class="etiquette ${u.isSubscribed ? 'etiquette-ok' : ''}">${u.isSubscribed ? 'oui' : 'non'}</span></td>
+        <td>${dateLisible(u.subscribedAt)}</td>
+        <td>${echapper(u.moyen || '—')}</td>
+        <td>${echapper(u.amount === null || u.amount === undefined ? '—' : u.amount)}</td>
+        <td class="actions-ligne">
+          <button class="mini" data-detail="${echapper(u.userId)}">Détail</button>
+          ${
+            u.isSubscribed
+              ? `<button class="mini mini-danger" data-user="deactivate" data-id="${echapper(u.userId)}">Désactiver</button>`
+              : `<button class="mini" data-user="activate" data-id="${echapper(u.userId)}">Activer</button>`
+          }
+        </td>
+      </tr>`,
+    ),
+  );
+
+  hote.querySelectorAll('[data-detail]').forEach((b) => {
+    b.addEventListener('click', () => afficherDetailUtilisateur(b.dataset.detail));
+  });
+  hote.querySelectorAll('[data-user]').forEach((b) => {
+    b.addEventListener('click', async () => {
+      const action = b.dataset.user;
+      const motif = prompt(
+        action === 'activate'
+          ? 'Motif de l’activation (visible dans les journaux du backend) :'
+          : 'Motif de la désactivation :',
+        'support_client',
+      );
+      if (motif === null) return;
+      const corps = action === 'activate' ? { reason: motif.trim() || 'support_client' } : {};
+      const r2 = await apiBackend(`/api/admin/user/${encodeURIComponent(b.dataset.id)}/${action}`, 'POST', corps);
+      if (r2.success || r2.user || r2.message || r2.ok) {
+        message(action === 'activate' ? 'Abonnement activé.' : 'Abonnement désactivé.', 'succes');
+        chargerUtilisateurs();
+      } else signalerErreur(r2, 'Action sur l’abonnement');
+    });
+  });
+}
+
+async function afficherDetailUtilisateur(userId) {
+  const bloc = $('#detail-utilisateur');
+  bloc.hidden = false;
+  bloc.innerHTML = '<p class="vide">Chargement…</p>';
+  const r = await apiBackend(`/api/admin/user/${encodeURIComponent(userId)}`);
+  if (!r.user) {
+    bloc.innerHTML = '<p class="vide">Détail indisponible.</p>';
+    if (r.code) signalerErreur(r, 'Détail utilisateur');
+    return;
+  }
+  const u = r.user;
+  bloc.innerHTML = `
+    <h3>Détail · <code>${echapper(userId)}</code></h3>
+    <pre class="code">${echapper(JSON.stringify(u, null, 2))}</pre>
+    <h3 style="margin-top:14px">Abonnements</h3>
+    <pre class="code">${echapper(JSON.stringify(r.subscriptions || [], null, 2))}</pre>
+    <h3 style="margin-top:14px">Derniers paiements</h3>
+    <pre class="code">${echapper(JSON.stringify(r.payments || [], null, 2))}</pre>`;
+}
+
+$('#bouton-chercher-utilisateurs').addEventListener('click', () => chargerUtilisateurs());
+$('#bouton-page-suivante').addEventListener('click', () => chargerUtilisateurs(true));
+
+/* ── Abonnements ──────────────────────────────────────────────────────── */
+
+async function chargerAbonnements() {
+  const r = await apiBackend('/api/admin/subscriptions?limit=50');
+  const hote = $('#table-abonnements');
+  if (!r.subscriptions) {
+    hote.innerHTML = '<p class="vide">Liste indisponible.</p>';
+    if (r.code) signalerErreur(r, 'Abonnements');
+    return;
+  }
+  hote.innerHTML =
+    `<p class="explication">${echapper(r.count || r.subscriptions.length)} abonnement(s).</p>` +
+    tableau(
+      ['Identifiant', 'Utilisateur', 'Statut', 'Début', 'Fin', 'Montant'],
+      r.subscriptions.map(
+        (s) => `
+        <tr>
+          <td><code>${echapper(s.id)}</code></td>
+          <td><code>${echapper(s.userId || s.uid || '—')}</code></td>
+          <td>${echapper(s.status || (s.isActive ? 'actif' : '—'))}</td>
+          <td>${dateLisible(s.createdAt || s.startedAt)}</td>
+          <td>${dateLisible(s.expiresAt || s.endDate)}</td>
+          <td>${echapper(s.amount === undefined ? '—' : s.amount)}</td>
+        </tr>`,
+      ),
+    );
+}
+
+/* ── Paiements ────────────────────────────────────────────────────────── */
+
+async function chargerPaiements() {
+  const r = await apiBackend('/api/admin/payments?limit=25');
+  const hote = $('#table-paiements');
+  if (!r.payments) {
+    hote.innerHTML = '<p class="vide">Liste indisponible.</p>';
+    if (r.code) signalerErreur(r, 'Paiements');
+    return;
+  }
+  hote.innerHTML =
+    `<p class="explication">${echapper(r.count || r.payments.length)} paiement(s).</p>` +
+    tableau(
+      ['Référence', 'Statut', 'Montant', 'Moyen', 'Utilisateur', 'Date'],
+      r.payments.map(
+        (p) => `
+        <tr>
+          <td><code>${echapper(p.tokenPay || p.id || '—')}</code></td>
+          <td><span class="etiquette ${p.status === 'paid' ? 'etiquette-ok' : ''}">${echapper(p.status || '—')}</span></td>
+          <td>${echapper(p.amount === undefined ? '—' : p.amount)}</td>
+          <td>${echapper(p.moyen || p.provider || p.source || '—')}</td>
+          <td><code>${echapper(p.userId || p.uid || '—')}</code></td>
+          <td>${dateLisible(p.createdAt || p.paidAt || p.updatedAt)}</td>
+        </tr>`,
+      ),
+    );
+  if (Array.isArray(r.warnings) && r.warnings.length) {
+    hote.insertAdjacentHTML(
+      'afterbegin',
+      `<p class="bandeau bandeau-avertissement">Avertissements du backend : ${echapper(r.warnings.join(' · '))}</p>`,
+    );
+  }
+}
+
+/* ── Crédits ──────────────────────────────────────────────────────────── */
+
+async function chargerCredits() {
+  const r = await apiBackend('/api/admin/credits/payments');
+  const hote = $('#table-credits');
+  const liste = r.payments || r.items || r.rows || [];
+  if (!Array.isArray(liste) || !liste.length) {
+    hote.innerHTML = `<p class="vide">${echapper(r.error || 'File vide ou indisponible.')}</p>`;
+    if (r.code && r.code !== 'ADMIN_ROUTE_NOT_FOUND') signalerErreur(r, 'Crédits');
+    return;
+  }
+  hote.innerHTML = tableau(
+    ['Transaction', 'Statut', 'Montant', 'Utilisateur', 'Créé le', 'Actions'],
+    liste.map(
+      (c) => `
+      <tr>
+        <td><code>${echapper(c.txnId || c.id || '—')}</code></td>
+        <td>${echapper(c.status || '—')}</td>
+        <td>${echapper(c.amount === undefined ? '—' : c.amount)}</td>
+        <td><code>${echapper(c.uid || c.userId || '—')}</code></td>
+        <td>${dateLisible(c.createdAt)}</td>
+        <td class="actions-ligne">
+          <button class="mini" data-credit="match" data-id="${echapper(c.txnId || c.id)}">Rapprocher</button>
+          <button class="mini mini-danger" data-credit="reject" data-id="${echapper(c.txnId || c.id)}">Rejeter</button>
+        </td>
+      </tr>`,
+    ),
+  );
+  hote.querySelectorAll('[data-credit]').forEach((b) => {
+    b.addEventListener('click', async () => {
+      const action = b.dataset.credit;
+      const motif = prompt(`Motif (${action === 'match' ? 'rapprochement' : 'rejet'}) :`, '');
+      if (motif === null) return;
+      const r2 = await apiBackend(
+        `/api/admin/credits/payments/${encodeURIComponent(b.dataset.id)}/${action}`,
+        'POST',
+        { reason: motif.trim(), note: motif.trim() },
+      );
+      if (r2.success || r2.ok) {
+        message('File mise à jour.', 'succes');
+        chargerCredits();
+      } else signalerErreur(r2, 'Action crédits');
+    });
+  });
+}
+
+$('#bouton-credits').addEventListener('click', chargerCredits);
+$('#bouton-credits-balayage').addEventListener('click', async () => {
+  if (!confirm('Balayer les crédits expirés ?')) return;
+  const r = await apiBackend('/api/admin/credits/reconcile-expired', 'POST', {});
+  if (r.success || r.ok) {
+    message('Balayage effectué.', 'succes');
+    chargerCredits();
+  } else signalerErreur(r, 'Balayage');
+});
+
+/* ── Maintenance (route attendue, absente du backend aujourd'hui) ─────── */
 
 function versChampDate(iso) {
   if (!iso) return '';
@@ -282,12 +505,19 @@ function depuisChampDate(valeur) {
 
 async function chargerMaintenance() {
   const r = await apiBackend('/api/admin/maintenance');
-  if (!r.success) {
-    if (r.statut === 404) afficherBandeauBackend();
-    else signalerErreur(r, 'Maintenance');
+  if (!r.success && r.code === 'ADMIN_ROUTE_NOT_FOUND') {
+    bandeauBackend(
+      "/api/admin/maintenance n'existe pas encore : la maintenance ne peut pas être " +
+        "activée depuis cette page tant que le backend ne l'a pas créée " +
+        '(spécification dans docs/PROMPT_BACKEND_ADMIN_MAINTENANCE.md).',
+    );
     return;
   }
-  const d = r.data || {};
+  if (!r.success && r.code) {
+    signalerErreur(r, 'Maintenance');
+    return;
+  }
+  const d = r.data || r;
   $('#maintenance-active').checked = !!d.enabled;
   $('#maintenance-message').value = d.message || '';
   $('#maintenance-debut').value = versChampDate(d.startsAt);
@@ -302,76 +532,56 @@ $('#bouton-recharger-maintenance').addEventListener('click', chargerMaintenance)
 
 $('#formulaire-maintenance').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const messageSaisi = $('#maintenance-message').value.trim();
-  if (messageSaisi.length > 400) return message('Message trop long (400 caractères max).');
+  const texte = $('#maintenance-message').value.trim();
+  if (texte.length > 400) return message('Message trop long (400 caractères max).');
   const debut = $('#maintenance-debut').value;
   const fin = $('#maintenance-fin').value;
   if (debut && fin && new Date(fin) <= new Date(debut)) {
     return message('La fin prévue doit être postérieure au début.');
   }
-  if ($('#maintenance-active').checked && !messageSaisi) {
+  if ($('#maintenance-active').checked && !texte) {
     return message('Renseignez le message affiché aux utilisateurs.');
   }
-  const corps = {
+  const r = await apiBackend('/api/admin/maintenance', 'PUT', {
     enabled: $('#maintenance-active').checked,
-    message: messageSaisi,
+    message: texte,
     startsAt: depuisChampDate(debut),
     endsAt: depuisChampDate(fin),
     blockedSurfaces: $$('.surface').filter((c) => c.checked).map((c) => c.value),
-  };
-  const r = await apiBackend('/api/admin/maintenance', 'PUT', corps);
-  if (r.success) message('Maintenance enregistrée.', 'succes');
-  else signalerErreur(r, 'Enregistrement de la maintenance');
+  });
+  if (r.success) {
+    message('Maintenance enregistrée.', 'succes');
+  } else if (r.code === 'ADMIN_ROUTE_NOT_FOUND' || r.statut === 404) {
+    bandeauBackend(
+      "Enregistrement impossible : la route PUT /api/admin/maintenance n'existe pas " +
+        'encore côté backend. Le formulaire est prêt et fonctionnera dès sa mise en service.',
+    );
+  } else signalerErreur(r, 'Enregistrement de la maintenance');
 });
 
-/* ── Annonces ─────────────────────────────────────────────────────────── */
+/* ── Annonces (route attendue) ────────────────────────────────────────── */
 
 async function chargerAnnonces() {
-  const r = await apiBackend('/api/admin/announcements?limit=25&page=1');
+  const r = await apiBackend('/api/admin/announcements?limit=25');
   const hote = $('#liste-annonces');
-  if (!r.success) {
-    hote.innerHTML = '<p class="vide">Annonces indisponibles.</p>';
-    if (r.statut === 404) afficherBandeauBackend();
+  if (!r.success && r.code === 'ADMIN_ROUTE_NOT_FOUND') {
+    hote.innerHTML =
+      '<p class="vide">Route /api/admin/announcements absente du backend : les annonces ne peuvent pas encore être publiées.</p>';
     return;
   }
-  const items = (r.data && r.data.items) || [];
+  const items = (r.data && r.data.items) || r.items || [];
   hote.innerHTML = tableau(
-    ['Titre', 'Niveau', 'État', 'Créée le', 'Actions'],
+    ['Titre', 'Niveau', 'État', 'Créée le'],
     items.map((a) => [
       `<td><strong>${echapper(a.title)}</strong><br><span class="etiquette">${echapper(String(a.message || '').slice(0, 90))}</span></td>`,
       `<td>${echapper(a.level)}</td>`,
       `<td><span class="etiquette ${a.active ? 'etiquette-ok' : ''}">${a.active ? 'publiée' : 'brouillon'}</span></td>`,
       `<td>${dateLisible(a.createdAt)}</td>`,
-      `<td class="actions-ligne">
-        <button class="mini" data-annonce-basculer="${echapper(a.id)}" data-actif="${a.active}">${a.active ? 'Dépublier' : 'Publier'}</button>
-        <button class="mini mini-danger" data-annonce-supprimer="${echapper(a.id)}">Supprimer</button>
-      </td>`,
     ]),
   );
-  hote.querySelectorAll('[data-annonce-basculer]').forEach((b) => {
-    b.addEventListener('click', async () => {
-      const r2 = await apiBackend(`/api/admin/announcements/${b.dataset.annonceBasculer}`, 'PATCH', {
-        active: b.dataset.actif !== 'true',
-      });
-      if (r2.success) chargerAnnonces();
-      else signalerErreur(r2, 'Publication de l\'annonce');
-    });
-  });
-  hote.querySelectorAll('[data-annonce-supprimer]').forEach((b) => {
-    b.addEventListener('click', async () => {
-      if (!confirm('Supprimer définitivement cette annonce ?')) return;
-      const r2 = await apiBackend(`/api/admin/announcements/${b.dataset.annonceSupprimer}`, 'DELETE');
-      if (r2.success) chargerAnnonces();
-      else signalerErreur(r2, 'Suppression de l\'annonce');
-    });
-  });
 }
 
-$('#bouton-annuler-annonce').addEventListener('click', () => {
-  $('#formulaire-annonce').reset();
-  $('#annonce-id').value = '';
-  $('#annonce-active').checked = true;
-});
+$('#bouton-lister-annonces').addEventListener('click', chargerAnnonces);
 
 $('#formulaire-annonce').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -391,211 +601,13 @@ $('#formulaire-annonce').addEventListener('submit', async (e) => {
     $('#formulaire-annonce').reset();
     $('#annonce-active').checked = true;
     chargerAnnonces();
-  } else signalerErreur(r, 'Création de l\'annonce');
+  } else if (r.code === 'ADMIN_ROUTE_NOT_FOUND' || r.statut === 404) {
+    bandeauBackend(
+      "Publication impossible : /api/admin/announcements n'existe pas encore côté backend. " +
+        'Le formulaire fonctionnera dès sa mise en service.',
+    );
+  } else signalerErreur(r, 'Création de l’annonce');
 });
-
-/* ── Utilisateurs ─────────────────────────────────────────────────────── */
-
-async function chargerUtilisateurs(recherche) {
-  const q = recherche !== undefined ? recherche : $('#recherche-utilisateurs').value;
-  const r = await apiBackend(`/api/admin/users?page=1&limit=25&search=${encodeURIComponent(q || '')}`);
-  const hote = $('#table-utilisateurs');
-  if (!r.success) {
-    hote.innerHTML = '<p class="vide">Liste indisponible.</p>';
-    if (r.statut === 404) afficherBandeauBackend();
-    return;
-  }
-  const items = (r.data && r.data.items) || [];
-  hote.innerHTML = tableau(
-    ['Utilisateur', 'Organisations', 'Abonnement', 'Inscrit le', 'Actions'],
-    items.map((u) => [
-      `<td><strong>${echapper(u.name || u.id)}</strong><br><span class="etiquette">${echapper(u.phone || u.email || '')}</span>${
-        u.suspended ? ' <span class="etiquette etiquette-ko">suspendu</span>' : ''
-      }</td>`,
-      `<td>${echapper(u.organizationCount === undefined ? '—' : u.organizationCount)}</td>`,
-      `<td>${echapper(u.subscription && u.subscription.plan ? u.subscription.plan : '—')}</td>`,
-      `<td>${dateLisible(u.createdAt)}</td>`,
-      `<td class="actions-ligne">
-        <button class="mini" data-user-action="revoke_sessions" data-id="${echapper(u.id)}">Déconnecter</button>
-        <button class="mini ${u.suspended ? '' : 'mini-danger'}" data-user-action="${u.suspended ? 'reactivate' : 'suspend'}" data-id="${echapper(u.id)}">${u.suspended ? 'Réactiver' : 'Suspendre'}</button>
-        <button class="mini mini-danger" data-user-delete="${echapper(u.id)}">Supprimer</button>
-      </td>`,
-    ]),
-  );
-  hote.querySelectorAll('[data-user-action]').forEach((b) => {
-    b.addEventListener('click', async () => {
-      const action = b.dataset.userAction;
-      if (action === 'suspend' && !confirm('Suspendre ce compte ? Il ne pourra plus se connecter.')) return;
-      const r2 = await apiBackend(`/api/admin/users/${b.dataset.id}`, 'PATCH', { action });
-      if (r2.success) {
-        message('Action appliquée.', 'succes');
-        chargerUtilisateurs();
-      } else signalerErreur(r2, 'Action sur le compte');
-    });
-  });
-  hote.querySelectorAll('[data-user-delete]').forEach((b) => {
-    b.addEventListener('click', async () => {
-      if (!confirm('Supprimer définitivement ce compte et ses données ?')) return;
-      const r2 = await apiBackend(`/api/admin/users/${b.dataset.userDelete}`, 'DELETE', {
-        confirm: b.dataset.userDelete,
-      });
-      if (r2.success) {
-        message('Compte supprimé.', 'succes');
-        chargerUtilisateurs();
-      } else signalerErreur(r2, 'Suppression du compte');
-    });
-  });
-}
-
-$('#bouton-chercher-utilisateurs').addEventListener('click', () => chargerUtilisateurs());
-$('#recherche-utilisateurs').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    chargerUtilisateurs();
-  }
-});
-
-/* ── Organisations ────────────────────────────────────────────────────── */
-
-async function chargerOrganisations(recherche) {
-  const q = recherche !== undefined ? recherche : $('#recherche-organisations').value;
-  const r = await apiBackend(`/api/admin/organizations?page=1&limit=25&search=${encodeURIComponent(q || '')}`);
-  const hote = $('#table-organisations');
-  if (!r.success) {
-    hote.innerHTML = '<p class="vide">Liste indisponible.</p>';
-    if (r.statut === 404) afficherBandeauBackend();
-    return;
-  }
-  const items = (r.data && r.data.items) || [];
-  hote.innerHTML = tableau(
-    ['Organisation', 'Membres', 'Propriétaire', 'Créée le', 'Actions'],
-    items.map((o) => [
-      `<td><strong>${echapper(o.name)}</strong>${o.disabled ? ' <span class="etiquette etiquette-ko">désactivée</span>' : ''}</td>`,
-      `<td>${echapper(o.memberCount === undefined ? '—' : o.memberCount)}</td>`,
-      `<td>${echapper(o.ownerName || o.ownerId || '—')}</td>`,
-      `<td>${dateLisible(o.createdAt)}</td>`,
-      `<td class="actions-ligne">
-        <button class="mini" data-org-action="${o.disabled ? 'enable' : 'disable'}" data-id="${echapper(o.id)}">${o.disabled ? 'Réactiver' : 'Désactiver'}</button>
-        <button class="mini" data-org-rename="${echapper(o.id)}" data-nom="${echapper(o.name)}">Renommer</button>
-      </td>`,
-    ]),
-  );
-  hote.querySelectorAll('[data-org-action]').forEach((b) => {
-    b.addEventListener('click', async () => {
-      const r2 = await apiBackend(`/api/admin/organizations/${b.dataset.id}`, 'PATCH', {
-        action: b.dataset.orgAction,
-      });
-      if (r2.success) chargerOrganisations();
-      else signalerErreur(r2, 'Action sur l\'organisation');
-    });
-  });
-  hote.querySelectorAll('[data-org-rename]').forEach((b) => {
-    b.addEventListener('click', async () => {
-      const nouveau = prompt('Nouveau nom de l’organisation :', b.dataset.nom || '');
-      if (!nouveau) return;
-      const r2 = await apiBackend(`/api/admin/organizations/${b.dataset.orgRename}`, 'PATCH', {
-        action: 'rename',
-        name: nouveau.trim(),
-      });
-      if (r2.success) chargerOrganisations();
-      else signalerErreur(r2, 'Renommage');
-    });
-  });
-}
-
-$('#bouton-chercher-organisations').addEventListener('click', () => chargerOrganisations());
-$('#recherche-organisations').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    chargerOrganisations();
-  }
-});
-
-/* ── Abonnements ──────────────────────────────────────────────────────── */
-
-async function chargerAbonnements(recherche) {
-  const q = recherche !== undefined ? recherche : $('#recherche-abonnements').value;
-  const r = await apiBackend(`/api/admin/subscriptions?page=1&limit=25&search=${encodeURIComponent(q || '')}`);
-  const hote = $('#table-abonnements');
-  if (!r.success) {
-    hote.innerHTML = '<p class="vide">Liste indisponible.</p>';
-    if (r.statut === 404) afficherBandeauBackend();
-    return;
-  }
-  const items = (r.data && r.data.items) || [];
-  hote.innerHTML = tableau(
-    ['Abonné', 'Formule', 'Expire le', 'Actions'],
-    items.map((s) => [
-      `<td><strong>${echapper(s.userName || s.userId)}</strong><br><span class="etiquette">${echapper(s.phone || '')}</span></td>`,
-      `<td><span class="etiquette ${s.plan === 'premium' ? 'etiquette-ok' : ''}">${echapper(s.plan || 'free')}</span></td>`,
-      `<td>${dateLisible(s.expiresAt)}</td>`,
-      `<td class="actions-ligne">
-        <button class="mini" data-sub-extend="${echapper(s.userId)}">Prolonger 30 j</button>
-        <button class="mini mini-danger" data-sub-revoke="${echapper(s.userId)}">Révoquer</button>
-      </td>`,
-    ]),
-  );
-  hote.querySelectorAll('[data-sub-extend]').forEach((b) => {
-    b.addEventListener('click', async () => {
-      const motif = prompt('Motif de la prolongation (10 caractères minimum) :', '');
-      if (motif === null) return;
-      if (motif.trim().length < 10) return message('Motif trop court (10 caractères minimum).');
-      const r2 = await apiBackend(`/api/admin/subscriptions/${b.dataset.subExtend}/extend`, 'POST', {
-        days: 30,
-        reason: motif.trim(),
-      });
-      if (r2.success) {
-        message('Abonnement prolongé.', 'succes');
-        chargerAbonnements();
-      } else signalerErreur(r2, 'Prolongation');
-    });
-  });
-  hote.querySelectorAll('[data-sub-revoke]').forEach((b) => {
-    b.addEventListener('click', async () => {
-      const motif = prompt('Motif de la révocation (10 caractères minimum) :', '');
-      if (motif === null) return;
-      if (motif.trim().length < 10) return message('Motif trop court (10 caractères minimum).');
-      if (!confirm('Révoquer cet abonnement ?')) return;
-      const r2 = await apiBackend(`/api/admin/subscriptions/${b.dataset.subRevoke}/revoke`, 'POST', {
-        reason: motif.trim(),
-      });
-      if (r2.success) {
-        message('Abonnement révoqué.', 'succes');
-        chargerAbonnements();
-      } else signalerErreur(r2, 'Révocation');
-    });
-  });
-}
-
-$('#bouton-chercher-abonnements').addEventListener('click', () => chargerAbonnements());
-$('#recherche-abonnements').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    chargerAbonnements();
-  }
-});
-
-/* ── Journal ──────────────────────────────────────────────────────────── */
-
-async function chargerJournal() {
-  const r = await apiBackend('/api/admin/audit?page=1&limit=50');
-  const hote = $('#table-journal');
-  if (!r.success) {
-    hote.innerHTML = '<p class="vide">Journal indisponible.</p>';
-    if (r.statut === 404) afficherBandeauBackend();
-    return;
-  }
-  const items = (r.data && r.data.items) || [];
-  hote.innerHTML = tableau(
-    ['Date', 'Action', 'Cible', 'Détail'],
-    items.map((a) => [
-      `<td>${dateLisible(a.createdAt)}</td>`,
-      `<td><span class="etiquette">${echapper(a.action)}</span></td>`,
-      `<td>${echapper(a.target || '—')}</td>`,
-      `<td><span class="code" style="padding:6px 8px;display:inline-block">${echapper(JSON.stringify(a.payload || {}).slice(0, 160))}</span></td>`,
-    ]),
-  );
-}
 
 /* ── Démarrage ────────────────────────────────────────────────────────── */
 

@@ -20,15 +20,18 @@ public/test/admin_console.test.js   tests des fonctions (node --test)
 
 ## Sections et routes backend attendues
 
-| Section | Route backend |
-|---|---|
-| Vue d'ensemble | `GET /api/admin/overview` |
-| Maintenance | `GET` / `PUT /api/admin/maintenance` |
-| Annonces | `GET`,`POST /api/admin/announcements`, `PATCH`,`DELETE …/:id` |
-| Utilisateurs | `GET /api/admin/users`, `PATCH`,`DELETE …/:id` |
-| Organisations | `GET /api/admin/organizations`, `PATCH …/:id` |
-| Abonnements | `GET /api/admin/subscriptions`, `POST …/:id/extend`, `…/revoke` |
-| Journal | `GET /api/admin/audit` |
+| Section | Route backend | État |
+|---|---|---|
+| Vue d'ensemble | `GET /api/admin/stats` + `GET /api/admin/health` | existe |
+| Utilisateurs | `GET /api/admin/users`, `GET /api/admin/user/:id`, `POST …/activate`, `…/deactivate` | existe |
+| Abonnements | `GET /api/admin/subscriptions` | existe |
+| Paiements | `GET /api/admin/payments` | existe |
+| Crédits | `GET /api/admin/credits/payments`, `POST …/match`, `…/reject`, `…/reconcile-expired` | existe |
+| Maintenance | `GET` / `PUT /api/admin/maintenance` | **à créer** |
+| Annonces | `GET`,`POST /api/admin/announcements` | **à créer** |
+
+Le backend attend l'en-tête **`x-admin-key`** (variable `ADMIN_KEY` côté Render),
+et non `Authorization: Bearer`. Le relais envoie les deux, la clé restant côté serveur.
 
 Contrat complet : `docs/PROMPT_BACKEND_ADMIN_MAINTENANCE.md`.
 
@@ -55,7 +58,7 @@ Conséquence de la clé de console : **recharger la page oblige à ressaisir le 
 | `ADMIN_PASSWORD_HASH` | sortie de `node tool/admin_password.js` (*Sensitive*) |
 | `ADMIN_SESSION_SECRET` | `openssl rand -hex 32` (*Sensitive*) |
 | `BACKEND_BASE_URL` | `https://omnisms-backend.onrender.com` |
-| `BACKEND_ADMIN_TOKEN` | même valeur que `ADMIN_API_TOKEN` côté backend (*Sensitive*) |
+| `BACKEND_ADMIN_TOKEN` | même valeur que **`ADMIN_KEY` côté Render** (*Sensitive*) |
 
 Après modification : **redéployer** (les fonctions lisent leur environnement au déploiement).
 
@@ -65,6 +68,14 @@ node tool/admin_password.js            # affiche le nouveau hachage
 # Vercel → omnisms-frontend → Settings → Environment Variables → ADMIN_PASSWORD_HASH
 # puis Deployments → Redeploy
 ```
+
+## Mise en service
+
+1. Sur **Render**, la variable `ADMIN_KEY` doit valoir exactement le jeton
+   `BACKEND_ADMIN_TOKEN` du projet Vercel (le jeton est remis avec la livraison).
+2. Ouvrir `https://omnisms-frontend-drab.vercel.app/admin`, se connecter.
+3. Si le badge affiche « Backend : configuré » et que les statistiques
+   s'affichent, la chaîne complète fonctionne.
 
 ## Tests
 

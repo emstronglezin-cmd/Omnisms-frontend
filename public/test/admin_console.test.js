@@ -315,3 +315,63 @@ test('la console a une CSP stricte, distincte de celle du site public', () => {
   const robots = bloc.headers.find((h) => h.key === 'X-Robots-Tag').value;
   assert.match(robots, /noindex/);
 });
+
+/* ── Contrat réel du backend ──────────────────────────────────────────── */
+
+test('le relais appelle le backend avec l’en-tête x-admin-key attendu', async () => {
+  process.env.BACKEND_BASE_URL = 'https://backend.exemple.test';
+  process.env.BACKEND_ADMIN_TOKEN = 'jeton-de-test';
+  const appels = [];
+  const fetchOriginal = global.fetch;
+  global.fetch = async (url, init) => {
+    appels.push({ url, init });
+    return { status: 200, text: async () => '{"stats":{"totalUsers":3}}' };
+  };
+  try {
+    const r = await L.appelerBackend('/api/admin/stats', 'GET');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.stats.totalUsers, 3);
+    assert.equal(appels[0].url, 'https://backend.exemple.test/api/admin/stats');
+    assert.equal(appels[0].init.headers['x-admin-key'], 'jeton-de-test');
+    assert.equal(appels[0].init.body, undefined);
+  } finally {
+    global.fetch = fetchOriginal;
+    delete process.env.BACKEND_BASE_URL;
+    delete process.env.BACKEND_ADMIN_TOKEN;
+  }
+});
+
+test('le relais transmet le corps JSON des actions', async () => {
+  process.env.BACKEND_BASE_URL = 'https://backend.exemple.test';
+  process.env.BACKEND_ADMIN_TOKEN = 'jeton-de-test';
+  let corpsRecu = null;
+  const fetchOriginal = global.fetch;
+  global.fetch = async (_url, init) => {
+    corpsRecu = init.body;
+    return { status: 200, text: async () => '{"success":true}' };
+  };
+  try {
+    await L.appelerBackend('/api/admin/user/u1/activate', 'POST', { reason: 'support' });
+    assert.equal(corpsRecu, JSON.stringify({ reason: 'support' }));
+  } finally {
+    global.fetch = fetchOriginal;
+    delete process.env.BACKEND_BASE_URL;
+    delete process.env.BACKEND_ADMIN_TOKEN;
+  }
+});
+
+test('une réponse non JSON du backend ne fait pas planter le relais', async () => {
+  process.env.BACKEND_BASE_URL = 'https://backend.exemple.test';
+  process.env.BACKEND_ADMIN_TOKEN = 'jeton-de-test';
+  const fetchOriginal = global.fetch;
+  global.fetch = async () => ({ status: 502, text: async () => '<html>Bad gateway</html>' });
+  try {
+    const r = await L.appelerBackend('/api/admin/stats', 'GET');
+    assert.equal(r.status, 502);
+    assert.equal(r.body.code, 'BAD_GATEWAY');
+  } finally {
+    global.fetch = fetchOriginal;
+    delete process.env.BACKEND_BASE_URL;
+    delete process.env.BACKEND_ADMIN_TOKEN;
+  }
+});

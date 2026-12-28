@@ -6,13 +6,12 @@
   <meta name="robots" content="noindex, nofollow, noarchive">
   <meta name="referrer" content="no-referrer">
   <title>OmniSMS · Administration</title>
-  <meta name="referrer" content="no-referrer">
   <link rel="stylesheet" href="/admin/style.css">
 </head>
 <body>
   <!-- Connexion ------------------------------------------------------------ -->
   <section id="ecran-connexion" class="ecran-connexion" hidden>
-    <form id="formulaire-connexion" class="carte-connexion" autocomplete="on" novalidate>
+    <form id="formulaire-connexion" class="carte-connexion" novalidate>
       <div class="marque">
         <span class="marque-pastille" aria-hidden="true"></span>
         <span class="marque-texte">OmniSMS</span>
@@ -26,11 +25,10 @@
              spellcheck="false" autocapitalize="off">
       <p id="erreur-connexion" class="erreur" role="alert" hidden></p>
 
-      <button id="bouton-connexion" type="submit" class="bouton-principal">
-        Se connecter
-      </button>
+      <button id="bouton-connexion" type="submit" class="bouton-principal">Se connecter</button>
       <p class="note-securite">
-        Session de 4 heures, cookie HttpOnly. Cinq tentatives par quart d'heure.
+        Session de 4 heures, cookie HttpOnly, 5 tentatives par quart d'heure.
+        Recharger la page demande de se reconnecter.
       </p>
     </form>
   </section>
@@ -43,19 +41,19 @@
         <span class="marque-texte">OmniSMS <span class="marque-suffixe">Administration</span></span>
       </div>
       <div class="barre-actions">
-        <span id="etat-backend" class="badge badge-neutre">API : état inconnu</span>
+        <span id="etat-backend" class="badge badge-neutre">Backend : état inconnu</span>
         <button id="bouton-deconnexion" type="button" class="bouton-discret">Déconnexion</button>
       </div>
     </header>
 
     <nav class="onglets" aria-label="Sections">
       <button class="onglet actif" data-section="vue" type="button">Vue d'ensemble</button>
+      <button class="onglet" data-section="utilisateurs" type="button">Utilisateurs</button>
+      <button class="onglet" data-section="abonnements" type="button">Abonnements</button>
+      <button class="onglet" data-section="paiements" type="button">Paiements</button>
+      <button class="onglet" data-section="credits" type="button">Crédits</button>
       <button class="onglet" data-section="maintenance" type="button">Maintenance</button>
       <button class="onglet" data-section="annonces" type="button">Annonces</button>
-      <button class="onglet" data-section="utilisateurs" type="button">Utilisateurs</button>
-      <button class="onglet" data-section="organisations" type="button">Organisations</button>
-      <button class="onglet" data-section="abonnements" type="button">Abonnements</button>
-      <button class="onglet" data-section="journal" type="button">Journal</button>
     </nav>
 
     <p id="bandeau-erreur" class="bandeau" role="alert" hidden></p>
@@ -68,9 +66,55 @@
         <h2>Vue d'ensemble</h2>
         <div id="cartes-vue" class="cartes"></div>
         <div class="bloc">
-          <h3>État public du service</h3>
-          <pre id="apercu-status" class="code">—</pre>
+          <h3>Santé du serveur</h3>
+          <pre id="apercu-sante" class="code">—</pre>
         </div>
+      </section>
+
+      <!-- Utilisateurs -->
+      <section class="panneau" data-panneau="utilisateurs">
+        <h2>Utilisateurs</h2>
+        <div class="outils">
+          <select id="filtre-utilisateurs">
+            <option value="">Tous</option>
+            <option value="true">Abonnés seulement</option>
+            <option value="false">Non abonnés</option>
+          </select>
+          <button id="bouton-chercher-utilisateurs" class="bouton-discret" type="button">Charger</button>
+        </div>
+        <div id="table-utilisateurs" class="tableau-hote"></div>
+        <div id="detail-utilisateur" class="bloc" hidden></div>
+        <div class="outils" style="margin-top:14px">
+          <button id="bouton-page-suivante" class="bouton-discret" type="button" hidden>Page suivante</button>
+        </div>
+      </section>
+
+      <!-- Abonnements -->
+      <section class="panneau" data-panneau="abonnements">
+        <h2>Abonnements</h2>
+        <p class="explication">Collection <code>subscriptions</code> du backend.</p>
+        <div id="table-abonnements" class="tableau-hote"></div>
+      </section>
+
+      <!-- Paiements -->
+      <section class="panneau" data-panneau="paiements">
+        <h2>Paiements</h2>
+        <p class="explication">Fusion des collections de paiement suivies par le backend.</p>
+        <div id="table-paiements" class="tableau-hote"></div>
+      </section>
+
+      <!-- Crédits -->
+      <section class="panneau" data-panneau="credits">
+        <h2>Crédits et règlements</h2>
+        <p class="explication">
+          File de rapprochement des paiements de crédits. Chaque action est
+          enregistrée par le backend.
+        </p>
+        <div class="outils">
+          <button id="bouton-credits" class="bouton-discret" type="button">Charger la file</button>
+          <button id="bouton-credits-balayage" class="bouton-discret" type="button">Balayer les expirés</button>
+        </div>
+        <div id="table-credits" class="tableau-hote"></div>
       </section>
 
       <!-- Maintenance -->
@@ -78,7 +122,9 @@
         <h2>Maintenance</h2>
         <p class="explication">
           Quand la maintenance est active, l'application mobile et le site affichent
-          l'écran d'information ci-dessous à la place de leur contenu habituel.
+          l'écran d'information à la place de leur contenu. L'écran de maintenance
+          est déjà livré côté clients ; il attend la route
+          <code>PUT /api/admin/maintenance</code> côté backend.
         </p>
         <form id="formulaire-maintenance" class="formulaire" novalidate>
           <div class="ligne">
@@ -120,8 +166,11 @@
       <!-- Annonces -->
       <section class="panneau" data-panneau="annonces">
         <h2>Annonces</h2>
+        <p class="explication">
+          Bandeau d'information affiché aux utilisateurs connectés. Route attendue :
+          <code>/api/admin/announcements</code>.
+        </p>
         <form id="formulaire-annonce" class="formulaire" novalidate>
-          <input type="hidden" id="annonce-id">
           <div class="ligne">
             <label for="annonce-titre">Titre (120 caractères max)</label>
             <input id="annonce-titre" maxlength="120" required>
@@ -145,47 +194,10 @@
           </div>
           <div class="ligne actions">
             <button type="submit" class="bouton-principal">Créer l'annonce</button>
-            <button type="button" id="bouton-annuler-annonce" class="bouton-discret">Réinitialiser</button>
+            <button type="button" id="bouton-lister-annonces" class="bouton-discret">Charger la liste</button>
           </div>
         </form>
-        <div class="bloc"><h3>Annonces existantes</h3><div id="liste-annonces" class="liste"></div></div>
-      </section>
-
-      <!-- Utilisateurs -->
-      <section class="panneau" data-panneau="utilisateurs">
-        <h2>Utilisateurs</h2>
-        <div class="outils">
-          <input id="recherche-utilisateurs" type="search" placeholder="Nom, téléphone ou e-mail">
-          <button id="bouton-chercher-utilisateurs" class="bouton-discret" type="button">Rechercher</button>
-        </div>
-        <div id="table-utilisateurs" class="tableau-hote"></div>
-      </section>
-
-      <!-- Organisations -->
-      <section class="panneau" data-panneau="organisations">
-        <h2>Organisations</h2>
-        <div class="outils">
-          <input id="recherche-organisations" type="search" placeholder="Nom de l'organisation">
-          <button id="bouton-chercher-organisations" class="bouton-discret" type="button">Rechercher</button>
-        </div>
-        <div id="table-organisations" class="tableau-hote"></div>
-      </section>
-
-      <!-- Abonnements -->
-      <section class="panneau" data-panneau="abonnements">
-        <h2>Abonnements</h2>
-        <div class="outils">
-          <input id="recherche-abonnements" type="search" placeholder="Nom ou téléphone">
-          <button id="bouton-chercher-abonnements" class="bouton-discret" type="button">Rechercher</button>
-        </div>
-        <div id="table-abonnements" class="tableau-hote"></div>
-      </section>
-
-      <!-- Journal -->
-      <section class="panneau" data-panneau="journal">
-        <h2>Journal des actions</h2>
-        <p class="explication">Chaque modification effectuée depuis cette page y est consignée.</p>
-        <div id="table-journal" class="tableau-hote"></div>
+        <div id="liste-annonces" class="liste"></div>
       </section>
     </main>
 

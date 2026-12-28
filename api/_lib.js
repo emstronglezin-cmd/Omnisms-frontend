@@ -235,7 +235,10 @@ function methodeAutorisee(req, methodes) {
 
 /* ── Appel du backend ─────────────────────────────────────────────────── */
 
-const CHEMIN_ADMIN = /^\/api\/admin\/(maintenance|announcements|users|organizations|subscriptions|audit|overview)(\/[A-Za-z0-9._-]{1,64}){0,2}(\?[A-Za-z0-9._~%=&-]{0,400})?$/;
+// Routes RÉELLES montées par le backend (`routes/admin.js`, `routes/credits.admin.js`)
+// plus celles attendues pour la maintenance et les annonces (à créer côté serveur).
+// Tout le reste est refusé : aucune requête arbitraire ne peut traverser le relais.
+const CHEMIN_ADMIN = /^\/api\/admin\/(health|stats|users|user|payments|subscriptions|credits|maintenance|announcements|audit|overview)(\/[A-Za-z0-9._-]{1,64}){0,3}(\?[A-Za-z0-9._~%=,&-]{0,400})?$/;
 
 function cheminAdminValide(chemin) {
   return typeof chemin === 'string' && CHEMIN_ADMIN.test(chemin);
@@ -261,6 +264,10 @@ async function appelerBackend(chemin, methode, corps) {
     const reponse = await fetch(base + chemin, {
       method: methode,
       headers: {
+        // Contrat réel du backend : `x-admin-key` == ADMIN_KEY (comparaison en
+        // temps constant côté serveur). `Authorization` est ajouté en plus pour
+        // rester compatible avec une future API à jeton.
+        'x-admin-key': jeton,
         Authorization: `Bearer ${jeton}`,
         'Content-Type': 'application/json',
         Accept: 'application/json',
