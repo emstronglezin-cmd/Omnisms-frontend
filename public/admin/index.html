@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow, noarchive">
   <meta name="referrer" content="no-referrer">
   <title>OmniSMS · Administration</title>
-  <link rel="stylesheet" href="/admin/style.css?v=2026-12-23.5">
+  <link rel="stylesheet" href="/admin/style.css?v=2026-12-23.6">
 </head>
 <body>
   <!-- Connexion ------------------------------------------------------------ -->
@@ -124,10 +124,23 @@
         <h2>Maintenance</h2>
         <p class="explication">
           Quand la maintenance est active, l'application mobile et le site affichent
-          l'écran d'information à la place de leur contenu. L'écran de maintenance
-          est déjà livré côté clients ; il attend la route
-          <code>PUT /api/admin/maintenance</code> côté backend.
+          l'écran d'information à la place de leur contenu.
         </p>
+
+        <div class="encart-maintenance">
+          <div class="encart-ligne">
+            <span id="etat-maintenance" class="etat-maintenance">État inconnu</span>
+            <span id="detail-maintenance" class="detail-maintenance"></span>
+          </div>
+          <button type="button" id="bouton-terminer-maintenance" class="bouton-danger" disabled>
+            Terminer la maintenance
+          </button>
+          <p class="aide-bouton">
+            Rétablit immédiatement l'accès pour tout le monde : maintenance
+            désactivée et message effacé.
+          </p>
+        </div>
+
         <form id="formulaire-maintenance" class="formulaire" novalidate>
           <div class="ligne">
             <label class="bascule">
@@ -210,6 +223,6 @@
     </footer>
   </section>
 
-  <script src="/admin/app.js?v=2026-12-23.5"></script>
+  <script src="/admin/app.js?v=2026-12-23.6"></script>
 </body>
 </html>

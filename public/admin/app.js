@@ -26,7 +26,7 @@ const CLE_STORAGE = 'omnisms_console_key';
 
 // Affiché en pied de page : permet de vérifier d'un coup d'œil que le
 // navigateur exécute bien la dernière version (et pas une copie en cache).
-const VERSION_CONSOLE = '2026-12-23.5';
+const VERSION_CONSOLE = '2026-12-23.6';
 
 /** Retire espaces et caractères invisibles ajoutés par les claviers mobiles. */
 function nettoyerMotDePasse(valeur) {
@@ -602,7 +602,61 @@ async function chargerMaintenance() {
   $$('.surface').forEach((c) => {
     c.checked = surfaces.includes(c.value);
   });
+  majEtatMaintenance(!!d.enabled, surfaces, d.updatedAt, d.message);
 }
+
+/** Met à jour le bandeau d'état et l'état du bouton « Terminer la maintenance ». */
+function majEtatMaintenance(actif, surfaces, updatedAt, texte) {
+  const pastille = $('#etat-maintenance');
+  const detail = $('#detail-maintenance');
+  const bouton = $('#bouton-terminer-maintenance');
+  if (!pastille || !bouton) return;
+  pastille.textContent = actif ? 'Maintenance active' : 'Service en ligne';
+  pastille.className = `etat-maintenance ${actif ? 'etat-actif' : 'etat-ok'}`;
+  bouton.disabled = !actif;
+  const portee =
+    !surfaces || surfaces.length === 0
+      ? 'toutes les plateformes'
+      : surfaces.map((s) => (s === 'web' ? 'Web' : s === 'ios' ? 'iOS' : 'Android')).join(', ');
+  const parties = [];
+  if (actif) parties.push(`affichée sur ${portee}`);
+  if (texte) parties.push(`« ${texte} »`);
+  if (updatedAt) parties.push(`mise à jour le ${dateLisible(updatedAt)}`);
+  detail.textContent = parties.join(' · ');
+}
+
+/** Fin de maintenance : un seul geste, confirmation incluse. */
+$('#bouton-terminer-maintenance').addEventListener('click', async () => {
+  const bouton = $('#bouton-terminer-maintenance');
+  const accord = window.confirm(
+    'Terminer la maintenance ?\n\nL’application mobile et le site redeviennent accessibles immédiatement et le message affiché est effacé.',
+  );
+  if (!accord) return;
+  bouton.disabled = true;
+  const libelle = bouton.textContent;
+  bouton.textContent = 'Fin en cours…';
+  try {
+    const r = await apiBackend('/api/admin/maintenance', 'PUT', {
+      enabled: false,
+      message: '',
+      startsAt: null,
+      endsAt: null,
+      blockedSurfaces: [],
+    });
+    if (r.success) {
+      message('Maintenance terminée : le service est de nouveau accessible.', 'succes');
+      await chargerMaintenance();
+    } else if (r.code === 'ADMIN_ROUTE_NOT_FOUND' || r.statut === 404) {
+      bandeauBackend('La route PUT /api/admin/maintenance n’existe pas côté backend.');
+      bouton.disabled = false;
+    } else {
+      signalerErreur(r, 'Fin de la maintenance');
+      bouton.disabled = false;
+    }
+  } finally {
+    bouton.textContent = libelle;
+  }
+});
 
 $('#bouton-recharger-maintenance').addEventListener('click', chargerMaintenance);
 
@@ -627,6 +681,12 @@ $('#formulaire-maintenance').addEventListener('submit', async (e) => {
   });
   if (r.success) {
     message('Maintenance enregistrée.', 'succes');
+    majEtatMaintenance(
+      $('#maintenance-active').checked,
+      $$('.surface').filter((c) => c.checked).map((c) => c.value),
+      new Date().toISOString(),
+      texte,
+    );
   } else if (r.code === 'ADMIN_ROUTE_NOT_FOUND' || r.statut === 404) {
     bandeauBackend(
       "Enregistrement impossible : la route PUT /api/admin/maintenance n'existe pas " +

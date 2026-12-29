@@ -447,3 +447,15 @@ test('la fonction tableau accepte des lignes HTML comme des listes de cellules',
   // Liste vide.
   assert.match(tableau(['A'], []), /Aucun élément/);
 });
+
+test('la console offre un bouton de fin de maintenance', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'admin', 'index.html'), 'utf8');
+  assert.match(html, /id="bouton-terminer-maintenance"/);
+  assert.match(html, /id="etat-maintenance"/);
+  const page = fs.readFileSync(path.join(__dirname, '..', 'admin', 'app.js'), 'utf8');
+  assert.match(page, /function majEtatMaintenance/);
+  // Le bouton doit écrire enabled:false sur la route de maintenance.
+  const bloc = page.slice(page.indexOf("$('#bouton-terminer-maintenance')"));
+  assert.match(bloc, /enabled: false/);
+  assert.match(bloc, /'\/api\/admin\/maintenance', 'PUT'/);
+});

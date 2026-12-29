@@ -303,3 +303,54 @@ tbody tr:hover { background: rgba(79, 140, 255, 0.06); }
   overflow-y: auto;
 }
 .version-connexion { margin-top: 14px; font-size: 11px; opacity: 0.5; }
+
+/* Encart d'état + bouton de fin de maintenance */
+.encart-maintenance {
+  margin: 0 0 22px;
+  padding: 16px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.encart-ligne {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.etat-maintenance {
+  display: inline-block;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--texte-doux, #b8c0d0);
+}
+.etat-maintenance.etat-actif {
+  background: rgba(255, 85, 102, 0.16);
+  border: 1px solid rgba(255, 85, 102, 0.5);
+  color: #ff8a94;
+}
+.etat-maintenance.etat-ok {
+  background: rgba(45, 200, 130, 0.14);
+  border: 1px solid rgba(45, 200, 130, 0.4);
+  color: #4fd39b;
+}
+.detail-maintenance { font-size: 12px; opacity: 0.65; }
+.bouton-danger {
+  display: inline-block;
+  padding: 12px 20px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 85, 102, 0.5);
+  background: rgba(255, 85, 102, 0.14);
+  color: #ff8a94;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.bouton-danger:hover { background: rgba(255, 85, 102, 0.22); }
+.bouton-danger:disabled { opacity: 0.4; cursor: not-allowed; }
+.aide-bouton { margin: 8px 0 0; font-size: 12px; opacity: 0.6; }
