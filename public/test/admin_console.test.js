@@ -256,7 +256,7 @@ test('POST /api/console-proxy refuse une méthode non autorisée', async () => {
   const res = reponse();
   await proxy(
     requete({
-      body: { method: 'PUT', path: '/api/admin/users/1' },
+      body: { method: 'TRACE', path: '/api/admin/users/1' },
       headers: { cookie, 'x-admin-request': '1', 'x-console-key': cle },
     }),
     res,
@@ -422,4 +422,28 @@ test('les actifs de la console sont versionnés et la version est affichée', ()
   assert.match(html, /style\.css\?v=/);
   const page = fs.readFileSync(path.join(__dirname, '..', 'admin', 'app.js'), 'utf8');
   assert.match(page, /VERSION_CONSOLE = '/);
+});
+
+test('le relais accepte PUT pour la maintenance', () => {
+  const proxy = fs.readFileSync(path.join(__dirname, '..', '..', 'api', 'console-proxy.js'), 'utf8');
+  const liste = proxy.match(/const METHODES = \[([^\]]+)\]/);
+  assert.ok(liste, 'liste des méthodes introuvable');
+  assert.ok(/'PUT'/.test(liste[1]), 'PUT doit être autorisé');
+  assert.ok(/'POST'/.test(liste[1]), 'POST doit être autorisé');
+});
+
+test('la fonction tableau accepte des lignes HTML comme des listes de cellules', () => {
+  const page = fs.readFileSync(path.join(__dirname, '..', 'admin', 'app.js'), 'utf8');
+  const debut = page.indexOf('function tableau(');
+  assert.ok(debut > 0);
+  const fin = page.indexOf('\n}', debut) + 2;
+  const source = page.slice(debut, fin);
+  const echapper = (v) => String(v);
+  const tableau = new Function('echapper', `${source}; return tableau;`)(echapper);
+  // Ligne sous forme de texte : c'était la régression (`l.join is not a function`).
+  assert.match(tableau(['A'], ['<td>1</td>']), /<tbody><tr><td>1<\/td><\/tr>/);
+  // Ligne sous forme de cellules.
+  assert.match(tableau(['A'], [['<td>2</td>']]), /<tbody><tr><td>2<\/td><\/tr>/);
+  // Liste vide.
+  assert.match(tableau(['A'], []), /Aucun élément/);
 });

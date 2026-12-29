@@ -22,7 +22,10 @@
 
 const L = require('./_lib.js');
 
-const METHODES = ['GET', 'POST', 'PATCH', 'DELETE'];
+// PUT est indispensable : la maintenance s'écrit avec PUT
+// `/api/admin/maintenance`. Sans lui, le relais répondait
+// « Méthode non autorisée » alors que le backend acceptait la route.
+const METHODES = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {

@@ -26,7 +26,7 @@ const CLE_STORAGE = 'omnisms_console_key';
 
 // Affiché en pied de page : permet de vérifier d'un coup d'œil que le
 // navigateur exécute bien la dernière version (et pas une copie en cache).
-const VERSION_CONSOLE = '2026-12-23.4';
+const VERSION_CONSOLE = '2026-12-23.5';
 
 /** Retire espaces et caractères invisibles ajoutés par les claviers mobiles. */
 function nettoyerMotDePasse(valeur) {
@@ -188,10 +188,19 @@ function dateLisible(valeur) {
   return Number.isNaN(d.getTime()) ? echapper(String(valeur)) : d.toLocaleString('fr-FR');
 }
 
+/**
+ * Construit un tableau. Une ligne peut être donnée soit comme liste de
+ * cellules, soit comme HTML déjà assemblé (les lignes d'utilisateurs portent
+ * des boutons d'action). Les deux formes doivent être acceptées : passer du
+ * HTML à une fonction qui appelle `join` faisait échouer tout l'affichage.
+ */
 function tableau(entetes, lignes) {
-  if (!lignes.length) return '<p class="vide">Aucun élément.</p>';
+  const liste = Array.isArray(lignes) ? lignes : [];
+  if (!liste.length) return '<p class="vide">Aucun élément.</p>';
   const th = entetes.map((e) => `<th>${echapper(e)}</th>`).join('');
-  const tr = lignes.map((l) => `<tr>${l.join('')}</tr>`).join('');
+  const tr = liste
+    .map((l) => `<tr>${Array.isArray(l) ? l.join('') : String(l)}</tr>`)
+    .join('');
   return `<table><thead><tr>${th}</tr></thead><tbody>${tr}</tbody></table>`;
 }
 
